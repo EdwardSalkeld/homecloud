@@ -68,8 +68,8 @@ folders exist only in Postgres, so renaming or moving a file does not touch R2.
 1. The browser sends the name, folder, size and type. The app refuses anything
    over 100 MB, creates a `files` row with status `uploading` and returns a
    presigned URL.
-2. The browser uploads the file to that URL in a single `PUT`. If it fails, the
-   whole file is sent again.
+2. The browser uploads the file to that URL in a single `PUT`, which cannot
+   overwrite a file already stored. If it fails, the whole file is sent again.
 3. The browser tells the app it has finished. The app checks the stored size
    against the limit and the size it was given, then sets the status to `ready`.
 

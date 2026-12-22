@@ -7,7 +7,7 @@ Create two R2 buckets, `homecloud-files` and `homecloud-shared`, both private.
 
 | Bucket | Rule |
 | --- | --- |
-| `homecloud-files` | CORS: origin `https://files.alcachofa.faith`, method `PUT`, header `content-type` |
+| `homecloud-files` | CORS: origin `https://files.alcachofa.faith`, method `PUT`, headers `content-type` and `if-none-match` |
 | `homecloud-shared` | Lifecycle: delete objects under `temp/` after 90 days |
 
 Then create three tokens:
@@ -16,7 +16,11 @@ Then create three tokens:
 | --- | --- | --- |
 | App | R2 Object Read & Write on both buckets | Lab's secrets store |
 | Mirror | R2 Object Read only on `homecloud-files` | Lab's secrets store |
-| Worker deploy | Edit Workers, for the account and the `salkeld.net` zone | This repository's Actions secrets, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` |
+| Worker deploy | A custom token: Workers Scripts Edit on the account, and Workers Routes Edit on `salkeld.net` | This repository's `cloudflare` environment, as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` |
+
+Do not use Cloudflare's "Edit Cloudflare Workers" template for the last one: it
+can also read and delete everything in R2. Restrict the `cloudflare` environment
+to the `main` branch, so that no other branch's workflow can read the token.
 
 ## 2. App
 
@@ -37,8 +41,8 @@ The app reads its settings from the environment:
 It must sit behind an HTTPS proxy on the same machine that sets `X-Real-IP`,
 which the login rate limit uses. Migrations run when it starts.
 
-Check the token and buckets with `homecloud check-storage`. It does not test
-CORS, which only a browser upload exercises.
+Check the token and buckets with `homecloud check-storage`. It also confirms that
+the service applies file names, sizes and link expiry. It does not test CORS, which only a browser upload exercises.
 
 ## 3. First passkey
 

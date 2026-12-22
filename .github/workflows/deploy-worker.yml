@@ -16,6 +16,8 @@ jobs:
   deploy:
     name: Deploy
     if: github.ref == 'refs/heads/main'
+    # Holds the Cloudflare secrets, and is restricted to main.
+    environment: cloudflare
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
