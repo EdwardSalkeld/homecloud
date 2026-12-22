@@ -16,11 +16,16 @@ Then create three tokens:
 | --- | --- | --- |
 | App | R2 Object Read & Write on both buckets | Lab's secrets store |
 | Mirror | R2 Object Read only on `homecloud-files` | Lab's secrets store |
-| Worker deploy | A custom token: Workers Scripts Edit on the account, and Workers Routes Edit on `salkeld.net` | This repository's `cloudflare` environment, as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` |
+| Worker deploy | An account-owned custom token: Workers Admin on the account, and Workers Routes Edit on `salkeld.net` | This repository's `cloudflare` environment, as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` |
 
 Do not use Cloudflare's "Edit Cloudflare Workers" template for the last one: it
 can also read and delete everything in R2. Restrict the `cloudflare` environment
 to the `main` branch, so that no other branch's workflow can read the token.
+
+Only Workers Admin can create a Worker. After the first deploy, replace it with
+Workers Editor on `homecloud-share` alone, which is enough for later deploys.
+Keep Workers Routes Edit if the Worker's address might change. See Cloudflare's
+[Workers roles](https://developers.cloudflare.com/workers/authorization/workers/).
 
 ## 2. App
 
