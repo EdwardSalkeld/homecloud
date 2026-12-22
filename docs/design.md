@@ -13,7 +13,8 @@ Status: agreed in outline, nothing built yet.
 - Log in with passkeys only.
 - Share a file by a public link that expires.
 
-Expected size is a few GB, all uploaded by hand.
+Expected size is a few GB, all uploaded by hand. Files are limited to 100 MB
+each.
 
 ## Not goals
 
@@ -63,17 +64,21 @@ folders exist only in Postgres, so renaming or moving a file does not touch R2.
 
 ### Upload
 
-1. The browser sends the name, folder, size and type. The app creates a
-   `files` row with status `uploading` and starts a multipart upload.
-2. The browser uploads each part to a presigned URL, retrying parts that fail.
-3. The browser tells the app it has finished. The app completes the upload,
-   checks the stored size and sets the status to `ready`.
+1. The browser sends the name, folder, size and type. The app refuses anything
+   over 100 MB, creates a `files` row with status `uploading` and returns a
+   presigned URL.
+2. The browser uploads the file to that URL in a single `PUT`. If it fails, the
+   whole file is sent again.
+3. The browser tells the app it has finished. The app checks the stored size
+   against the limit and the size it was given, then sets the status to `ready`.
 
-Only `ready` files are listed. Abandoned uploads are removed by a daily job, and
-R2 discards unfinished multipart uploads after seven days by default.
+Only `ready` files are listed. A daily job removes abandoned uploads.
 
-The bucket needs a CORS rule that allows `PUT` from the app's origin and exposes
-the `ETag` header, which completing a multipart upload requires.
+The limit is a setting. It keeps the first version simple: no multipart uploads
+to start, resume or clean up. Raising it far would mean adding them, mainly so
+that a dropped connection does not restart a long upload.
+
+The bucket needs a CORS rule that allows `PUT` from the app's origin.
 
 If the name already exists in the folder, the UI asks whether to keep both or
 replace. Replacing moves the old file to the trash.
@@ -189,5 +194,3 @@ mirror. The `shared` bucket is not backed up; it holds only copies.
 - **Passcodes on links.** Possible later as an option for each link.
 - **Post-quantum key exchange.** Whether R2's S3 endpoint supports a hybrid key
   exchange is untested. Uploads and downloads use it directly.
-- **Files over 5 GiB.** Sharing one needs a multipart copy. The first version
-  can refuse to share them.
