@@ -1,0 +1,193 @@
+# Design
+
+Homecloud is a personal file store for one user. It replaces a Dropbox
+subscription for the case where a file is uploaded on one device and downloaded
+on another, or shared with someone by link.
+
+Status: agreed in outline, nothing built yet.
+
+## Goals
+
+- Upload, search and download files from a browser, on a phone or a computer.
+- Organise files in simple folders.
+- Log in with passkeys only.
+- Share a file by a public link that expires.
+
+Expected size is a few GB, all uploaded by hand.
+
+## Not goals
+
+- Syncing files to devices.
+- More than one user, or sharing between accounts.
+- Importing from Dropbox.
+
+## Overview
+
+```mermaid
+flowchart LR
+  device["My devices"] -->|"list, search, log in"| app["App<br/>files.alcachofa.faith"]
+  app --> db[("Postgres")]
+  app -->|"sign URLs, copy shares"| files[("R2: files<br/>private")]
+  device -->|"upload and download"| files
+  files -->|"copy on share"| shared[("R2: shared")]
+  visitor["Anyone with a link"] --> worker["Worker<br/>share.salkeld.net"]
+  worker --> shared
+```
+
+The app handles metadata and permissions. File contents go directly between the
+browser and Cloudflare R2, so they never pass through the app's host.
+
+| Part | Technology | Runs on |
+| --- | --- | --- |
+| App | Go API serving a React UI | `partridge`, deployed by `EdwardSalkeld/lab` |
+| Metadata | PostgreSQL | `partridge` |
+| File contents | Cloudflare R2, two buckets | Cloudflare |
+| Public links | Cloudflare Worker | Cloudflare |
+
+## Files
+
+### Data
+
+| Table | Holds |
+| --- | --- |
+| `files` | Name, folder path, size, content type, note, status, created and deleted times |
+| `shares` | File, token, expiry (empty means permanent), created and revoked times |
+| `passkeys` | WebAuthn credentials and a label for each |
+| `sessions` | Hashed session tokens, last use and expiry |
+
+A folder is a path on the file row, not an object in its own right. Empty
+folders therefore do not exist.
+
+Objects in R2 are named by the file's random ID and never change. Names and
+folders exist only in Postgres, so renaming or moving a file does not touch R2.
+
+### Upload
+
+1. The browser sends the name, folder, size and type. The app creates a
+   `files` row with status `uploading` and starts a multipart upload.
+2. The browser uploads each part to a presigned URL, retrying parts that fail.
+3. The browser tells the app it has finished. The app completes the upload,
+   checks the stored size and sets the status to `ready`.
+
+Only `ready` files are listed. Abandoned uploads are removed by a daily job, and
+R2 discards unfinished multipart uploads after seven days by default.
+
+The bucket needs a CORS rule that allows `PUT` from the app's origin and exposes
+the `ETag` header, which completing a multipart upload requires.
+
+If the name already exists in the folder, the UI asks whether to keep both or
+replace. Replacing moves the old file to the trash.
+
+### Download
+
+The app checks the session, then redirects to a presigned URL that lasts a few
+minutes and sets the original file name.
+
+### Search
+
+Trigram matching in Postgres (`pg_trgm`) over name, folder and note. Searching
+inside documents is a possible later addition.
+
+### Delete
+
+Deleting moves a file to the trash and revokes its links. After 30 days a daily
+job removes the object, then the row.
+
+## Public links
+
+Sharing copies the file into a second bucket, `shared`, under a long random
+token. The Worker is bound to that bucket only, so a fault in the public code
+cannot expose files that were never shared.
+
+The copy carries its file name and expiry as object metadata. For each request
+the Worker:
+
+1. Looks up the token. An unknown token returns 404.
+2. Checks the metadata. It must have an expiry or an explicit permanent marker;
+   anything else is refused.
+3. Returns 410 if the expiry has passed.
+4. Streams the file, with support for range requests.
+
+Responses are sent as downloads, with `nosniff` and without shared caching, so
+an uploaded HTML page cannot run on the domain.
+
+### Expiry
+
+Three layers, each covering for the one before:
+
+| Layer | Does |
+| --- | --- |
+| Worker | Enforces the exact expiry |
+| App | Deletes expired copies on a schedule |
+| R2 lifecycle rule | Deletes anything under `temp/` after 90 days |
+
+A lifecycle rule is not enough alone. Rules work in whole days, removal can take
+a further 24 hours, and expiry belongs to the rule and not to the object.
+
+Expiring copies are stored under `temp/`. The maximum lifetime of a link is
+below 90 days so that the lifecycle rule never removes a live one. The prefix
+does not appear in the URL.
+
+### Behaviour to know about
+
+- A link is a snapshot. Replacing or editing the file does not change it.
+- Revoking deletes the copy, and takes effect on the next request.
+- Links keep working when the home connection is down.
+- There are no download counts, because the Worker cannot reach Postgres.
+
+## Login
+
+- Passkeys are the only way to log in. There is no password.
+- The first passkey is enrolled through a one-time link printed by a command on
+  the host. The same command is the recovery route.
+- Adding another passkey requires being logged in. At least two should be
+  enrolled.
+- Passkeys are bound to `files.alcachofa.faith`. Changing the hostname means
+  enrolling them all again.
+
+The app is reachable only from the home network and the tailnet to begin with.
+It may face the internet later, so it is built as if it already does:
+
+- Secure, HTTP-only, same-site cookies, and sessions that can be revoked.
+- Rate limits on login.
+- No trust placed in the client's network address.
+- No enrolment for logged-out visitors without the one-time link.
+
+## Backups
+
+R2 would otherwise hold the only copy of each file. A nightly job on `kite`
+mirrors the `files` bucket into `/data/full`, which is already backed up
+off-site by restic. It uses a read-only token.
+
+Postgres is already dumped and backed up nightly. Because objects never change
+and stay for 30 days after deletion, a restored database matches a recent
+mirror. The `shared` bucket is not backed up; it holds only copies.
+
+## Repositories
+
+| Repository | Change |
+| --- | --- |
+| `EdwardSalkeld/homecloud` | App, UI, migrations and Worker |
+| `EdwardSalkeld/lab` | Service, database, proxy route, secrets and nightly mirror |
+| `EdwardSalkeld/site-infra` | Buckets, bucket rules and `share.salkeld.net` |
+| `brokensbone/webstack` | `files.alcachofa.faith` |
+
+## Build order
+
+1. Passkey login.
+2. Upload, folders, search and download.
+3. Trash and the nightly mirror. Homecloud should not hold the only copy of
+   anything until this is done.
+4. Public links and the Worker.
+
+## Open questions
+
+- **Permanent links.** The data model and Worker leave room for them, but the
+  first version creates only expiring links. Permanent copies would go under
+  `keep/`, outside the lifecycle rule. To decide: whether replacing a file
+  updates its permanent link.
+- **Passcodes on links.** Possible later as an option for each link.
+- **Post-quantum key exchange.** Whether R2's S3 endpoint supports a hybrid key
+  exchange is untested. Uploads and downloads use it directly.
+- **Files over 5 GiB.** Sharing one needs a multipart copy. The first version
+  can refuse to share them.
