@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Runs a command with a throwaway Postgres and S3 server, both removed after.
+# Needs postgres and rustfs on PATH: use `nix develop`.
+set -euo pipefail
+
+work=$(mktemp -d)
+pids=()
+cleanup() {
+  [ "${#pids[@]}" -eq 0 ] || kill "${pids[@]}" 2>/dev/null || true
+  pg_ctl -D "$work/pg" -m immediate stop >/dev/null 2>&1 || true
+  wait 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+initdb -D "$work/pg" --no-locale --encoding=UTF8 -A trust -U homecloud >/dev/null
+pg_ctl -D "$work/pg" -o "-k $work -c listen_addresses= -c fsync=off" -w -l "$work/pg.log" start >/dev/null
+
+s3_port=${HOMECLOUD_TEST_S3_PORT:-9123}
+export HOMECLOUD_S3_ACCESS_KEY_ID=homecloud-test
+export HOMECLOUD_S3_SECRET_ACCESS_KEY=homecloud-test-secret
+mkdir -p "$work/s3"
+RUSTFS_ACCESS_KEY=$HOMECLOUD_S3_ACCESS_KEY_ID \
+  RUSTFS_SECRET_KEY=$HOMECLOUD_S3_SECRET_ACCESS_KEY \
+  RUSTFS_ADDRESS="127.0.0.1:$s3_port" \
+  RUSTFS_CONSOLE_ENABLE=false \
+  RUSTFS_CORS_ALLOWED_ORIGINS='*' \
+  rustfs "$work/s3" >"$work/s3.log" 2>&1 &
+pids+=($!)
+
+export HOMECLOUD_S3_ENDPOINT="http://127.0.0.1:$s3_port"
+export HOMECLOUD_S3_REGION=us-east-1
+for attempt in $(seq 60); do
+  if curl --silent --output /dev/null "$HOMECLOUD_S3_ENDPOINT/"; then break; fi
+  if [ "$attempt" -eq 60 ]; then
+    cat "$work/s3.log" >&2
+    exit 1
+  fi
+  sleep 0.5
+done
+for bucket in homecloud-files homecloud-shared; do
+  curl --silent --show-error --fail --retry 20 --retry-all-errors --retry-delay 1 \
+    --aws-sigv4 "aws:amz:$HOMECLOUD_S3_REGION:s3" \
+    --user "$HOMECLOUD_S3_ACCESS_KEY_ID:$HOMECLOUD_S3_SECRET_ACCESS_KEY" \
+    -X PUT "$HOMECLOUD_S3_ENDPOINT/$bucket"
+done
+
+export HOMECLOUD_DATABASE_URL="postgresql:///postgres?host=$work&user=homecloud"
+"$@"
