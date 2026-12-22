@@ -107,6 +107,7 @@ test('upload, organise, search and download', async ({ page }) => {
   await page.getByRole('button', { name: 'New folder' }).click()
   await page.getByLabel('Name').fill('Household')
   await page.getByRole('button', { name: 'Open folder' }).click()
+  await expect(page.getByText('This folder is empty')).toBeVisible()
   await upload(page, file('Boiler manual.txt', 'turn it off'), file('empty.txt', ''))
   await expect(row(page, 'Boiler manual.txt')).toBeVisible()
   await expect(row(page, 'empty.txt')).toBeVisible()
