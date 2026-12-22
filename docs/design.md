@@ -4,7 +4,7 @@ Homecloud is a personal file store for one user. It replaces a Dropbox
 subscription for the case where a file is uploaded on one device and downloaded
 on another, or shared with someone by link.
 
-Status: agreed in outline, nothing built yet.
+Status: version 1 is built. [Setting it up](setup.md) covers deployment.
 
 ## Goals
 
@@ -52,9 +52,10 @@ browser and Cloudflare R2, so they never pass through the app's host.
 | Table | Holds |
 | --- | --- |
 | `files` | Name, folder path, size, content type, note, status, created and deleted times |
-| `shares` | File, token, expiry (empty means permanent), created and revoked times |
+| `shares` | File, name, size, token, created time and expiry (empty means permanent) |
 | `passkeys` | WebAuthn credentials and a label for each |
-| `sessions` | Hashed session tokens, last use and expiry |
+| `sessions` | Hashed session tokens, the passkey that started each, last use and expiry |
+| `enrolments` | The hashed one-time link for registering a passkey |
 
 A folder is a path on the file row, not an object in its own right. Empty
 folders therefore do not exist.
@@ -67,12 +68,12 @@ folders exist only in Postgres, so renaming or moving a file does not touch R2.
 1. The browser sends the name, folder, size and type. The app refuses anything
    over 100 MB, creates a `files` row with status `uploading` and returns a
    presigned URL.
-2. The browser uploads the file to that URL in a single `PUT`. If it fails, the
-   whole file is sent again.
+2. The browser uploads the file to that URL in a single `PUT`, which cannot
+   overwrite a file already stored. If it fails, the whole file is sent again.
 3. The browser tells the app it has finished. The app checks the stored size
    against the limit and the size it was given, then sets the status to `ready`.
 
-Only `ready` files are listed. A daily job removes abandoned uploads.
+Only `ready` files are listed. Uploads abandoned for a day are removed.
 
 The limit is a setting. It keeps the first version simple: no multipart uploads
 to start, resume or clean up. Raising it far would mean adding them, mainly so
@@ -90,13 +91,14 @@ minutes and sets the original file name.
 
 ### Search
 
-Trigram matching in Postgres (`pg_trgm`) over name, folder and note. Searching
+A file matches if its name, folder and note contain every word, or if its name
+is a near miss by trigram similarity (`pg_trgm`). Searching
 inside documents is a possible later addition.
 
 ### Delete
 
-Deleting moves a file to the trash and revokes its links. After 30 days a daily
-job removes the object, then the row.
+Deleting moves a file to the trash and revokes its links. After 30 days, or on
+request, the app removes the object and then the row.
 
 ## Public links
 
@@ -129,8 +131,8 @@ Three layers, each covering for the one before:
 A lifecycle rule is not enough alone. Rules work in whole days, removal can take
 a further 24 hours, and expiry belongs to the rule and not to the object.
 
-Expiring copies are stored under `temp/`. The maximum lifetime of a link is
-below 90 days so that the lifecycle rule never removes a live one. The prefix
+Expiring copies are stored under `temp/`. A link lasts 30 days at most, well
+short of the rule's 90, so that the lifecycle rule never removes a live one. The prefix
 does not appear in the URL.
 
 ### Behaviour to know about
@@ -147,6 +149,8 @@ does not appear in the URL.
   the host. The same command is the recovery route.
 - Adding another passkey requires being logged in. At least two should be
   enrolled.
+- A session lasts 30 days from its last use. Removing a passkey ends every
+  session it started. The last passkey cannot be removed.
 - Passkeys are bound to `files.alcachofa.faith`. Changing the hostname means
   enrolling them all again.
 
@@ -162,7 +166,9 @@ It may face the internet later, so it is built as if it already does:
 
 R2 would otherwise hold the only copy of each file. A nightly job on `kite`
 mirrors the `files` bucket into `/data/full`, which is already backed up
-off-site by restic. It uses a read-only token.
+off-site by restic. It uses a read-only token. A file gone from the bucket is
+set aside for 30 days, so emptying the bucket does not empty the mirror. A file
+deleted for good can therefore stay in backups for some time.
 
 Postgres is already dumped and backed up nightly. Because objects never change
 and stay for 30 days after deletion, a restored database matches a recent
@@ -172,18 +178,14 @@ mirror. The `shared` bucket is not backed up; it holds only copies.
 
 | Repository | Change |
 | --- | --- |
-| `EdwardSalkeld/homecloud` | App, UI, migrations and Worker |
+| `EdwardSalkeld/homecloud` | App, UI, migrations, the Worker and `share.salkeld.net` |
 | `EdwardSalkeld/lab` | Service, database, proxy route, secrets and nightly mirror |
-| `EdwardSalkeld/site-infra` | Buckets, bucket rules and `share.salkeld.net` |
+| `EdwardSalkeld/site-infra` | Buckets and bucket rules |
 | `brokensbone/webstack` | `files.alcachofa.faith` |
 
-## Build order
-
-1. Passkey login.
-2. Upload, folders, search and download.
-3. Trash and the nightly mirror. Homecloud should not hold the only copy of
-   anything until this is done.
-4. Public links and the Worker.
+Deploying the Worker creates the DNS record for `share.salkeld.net`. A custom
+domain needs its Worker to exist first, so `site-infra` could not create it
+ahead of the first deploy.
 
 ## Open questions
 

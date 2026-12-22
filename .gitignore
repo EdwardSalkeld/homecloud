@@ -1,0 +1,9 @@
+/homecloud
+/result
+node_modules/
+/web/dist/*
+!/web/dist/.gitkeep
+.wrangler/
+/e2e/test-results/
+.env
+.dev.vars

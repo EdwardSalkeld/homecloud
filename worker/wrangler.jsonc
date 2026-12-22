@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "homecloud-share",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // The only public address. Deploying creates its DNS record and certificate.
+  "routes": [{ "pattern": "share.salkeld.net", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false,
+  // This Worker must never be bound to the private files bucket.
+  "r2_buckets": [{ "binding": "SHARED", "bucket_name": "homecloud-shared" }],
+  // Request logs would record link tokens.
+  "observability": { "enabled": false },
+}
