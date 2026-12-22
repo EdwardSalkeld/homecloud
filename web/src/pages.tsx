@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, Plus } from 'lucide-react'
+import { Bot, History, KeyRound, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { api, type Login, type Passkey, type Share, type StoredFile } from './api.ts'
+import { Link, useNavigate } from 'react-router-dom'
+import { api, type Agent, type Login, type Passkey, type Share, type StoredFile } from './api.ts'
 import { Dialog, Empty, ErrorText, FileIcon, useAction, useToast } from './components.tsx'
 import { ShareLink } from './files.tsx'
 import { date, dateTime, device, size, trashExpiry } from './format.ts'
 import { addPasskey, enrol, logIn } from './passkeys.ts'
+import { PendingRequests } from './requests.tsx'
 
 export function LoginPage() {
   const queryClient = useQueryClient()
@@ -77,7 +78,11 @@ export function LinksPage() {
     <>
       <div className="page-head">
         <h1>Public links</h1>
+        <Link to="/links/history" className="button">
+          <History /> History
+        </Link>
       </div>
+      <PendingRequests />
       {shares.isError && <ErrorText>{shares.error.message}</ErrorText>}
       {shares.data?.length === 0 && (
         <Empty title="No active links">Open a file to create one.</Empty>
@@ -177,6 +182,10 @@ export function SettingsPage() {
     queryKey: ['logins'],
     queryFn: () => api<Login[]>('GET', '/api/sessions'),
   })
+  const agents = useQuery({
+    queryKey: ['agents'],
+    queryFn: () => api<Agent[]>('GET', '/api/agents'),
+  })
   const change = (work: () => Promise<unknown>) =>
     action.run(async () => {
       await work()
@@ -188,7 +197,9 @@ export function SettingsPage() {
         <h1>Settings</h1>
         <button onClick={() => change(() => api('POST', '/api/auth/logout'))}>Log out</button>
       </div>
-      <ErrorText>{action.error || passkeys.error?.message || logins.error?.message}</ErrorText>
+      <ErrorText>
+        {action.error || passkeys.error?.message || logins.error?.message || agents.error?.message}
+      </ErrorText>
 
       <section className="settings">
         <div className="section-head">
@@ -257,6 +268,41 @@ export function SettingsPage() {
           ))}
         </ul>
       </section>
+
+      {!!agents.data?.length && (
+        <section className="settings">
+          <h2>Agents</h2>
+          <ul className="rows">
+            {agents.data.map((agent) => (
+              <li key={agent.id} className="row">
+                <span className="row-main">
+                  <Bot />
+                  <span className="row-text">
+                    <span className="row-name">{agent.label}</span>
+                    <small>
+                      Added {date(agent.created_at)} ·{' '}
+                      {agent.last_used_at
+                        ? `last used ${dateTime(agent.last_used_at)}`
+                        : 'not used'}
+                    </small>
+                  </span>
+                </span>
+                <button
+                  className="danger"
+                  disabled={action.busy}
+                  onClick={() => change(() => api('DELETE', `/api/agents/${agent.id}`))}
+                >
+                  Remove
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">
+            An agent can add files to its own folder and ask you to share them. Removing one stops
+            its token working. Links you approved carry on.
+          </p>
+        </section>
+      )}
       {adding && <AddPasskeyDialog onClose={() => setAdding(false)} />}
     </>
   )

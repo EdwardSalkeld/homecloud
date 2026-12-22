@@ -91,17 +91,22 @@ func (s *Server) purgeFile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Seconds int64 `json:"seconds"`
+		Seconds seconds `json:"seconds"`
 	}
-	if !read(w, r, &request) {
-		return
+	if read(w, r, &request) {
+		share, err := s.library.CreateShare(r.Context(), r.PathValue("id"), request.Seconds.duration())
+		s.result(w, r, share, err)
 	}
-	// Checked here so that a huge number cannot overflow into a valid one.
-	if request.Seconds > int64(library.MaxShareLifetime/time.Second) {
-		request.Seconds = 0
+}
+
+type seconds int64
+
+// duration keeps a huge number from overflowing into a valid one.
+func (s seconds) duration() time.Duration {
+	if s < 0 || int64(s) > int64(library.MaxShareLifetime/time.Second) {
+		return 0
 	}
-	share, err := s.library.CreateShare(r.Context(), r.PathValue("id"), time.Duration(request.Seconds)*time.Second)
-	s.result(w, r, share, err)
+	return time.Duration(s) * time.Second
 }
 
 func (s *Server) shares(w http.ResponseWriter, r *http.Request) {

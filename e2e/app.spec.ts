@@ -36,8 +36,8 @@ const test = base.extend<{ page: Page }>({
   },
 })
 
-function enrolmentLink(): string {
-  const output = execFileSync('../homecloud', ['enrol'], {
+function homecloud(...command: string[]): string {
+  return execFileSync('../homecloud', command, {
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -45,8 +45,9 @@ function enrolmentLink(): string {
       HOMECLOUD_SHARE_ORIGIN: 'https://share.example.test',
     },
   })
-  return /http\S+/.exec(output)![0]
 }
+
+const enrolmentLink = () => /http\S+/.exec(homecloud('enrol'))![0]
 
 async function enrol(page: Page) {
   await page.goto(enrolmentLink())
@@ -198,4 +199,59 @@ test('delete, undo, restore and delete for good', async ({ page }) => {
   await row(page, 'doomed.txt').getByRole('button', { name: 'Delete now' }).click()
   await page.getByRole('button', { name: 'Delete for good' }).click()
   await expect(page.getByText('The trash is empty')).toBeVisible()
+})
+
+test('approve a file an agent asks to share', async ({ page, request }) => {
+  const token = homecloud('create-agent', 'Billy').trim()
+  const headers = { Authorization: `Bearer ${token}` }
+  const ask = async (name: string) => {
+    const started = await request.post('/api/agent/uploads', {
+      headers,
+      data: { name, size: 5, content_type: 'text/plain' },
+    })
+    const upload = await started.json()
+    const stored = await request.put(upload.url, {
+      headers: { 'Content-Type': upload.content_type, 'If-None-Match': '*' },
+      data: Buffer.from('hello'),
+    })
+    expect(stored.ok()).toBe(true)
+    await request.post(`/api/agent/uploads/${upload.id}/finish`, { headers })
+    const asked = await request.post(`/api/agent/files/${upload.id}/requests`, {
+      headers,
+      data: { seconds: 2 * 24 * 60 * 60, reason: 'You wanted a graph' },
+    })
+    return (await asked.json()) as { id: string; approve_url: string; public_url?: string }
+  }
+  const status = async (id: string) =>
+    (await request.get(`/api/agent/requests/${id}`, { headers })).json()
+
+  await enrol(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await page.getByRole('button', { name: 'Log out' }).click()
+  const graph = await ask('graph.txt')
+  expect(graph.public_url).toBeUndefined()
+  await page.goto(graph.approve_url)
+  await page.getByRole('button', { name: 'Log in with a passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'Share this file?' })).toBeVisible()
+  await expect(page.getByText('You wanted a graph')).toBeVisible()
+  await expect(page.getByLabel('Link lasts').locator('option:checked')).toHaveText('2 days')
+  await page.getByRole('button', { name: 'Approve' }).click()
+  const link = await page.getByLabel('Link to graph.txt').inputValue()
+  expect(await status(graph.id)).toMatchObject({ status: 'approved', public_url: link })
+
+  const unwanted = await ask('unwanted.txt')
+  await page.getByRole('link', { name: 'Links' }).click()
+  await page.getByRole('link', { name: /unwanted\.txt/ }).click()
+  await page.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(page.getByText('Nothing was shared')).toBeVisible()
+  expect(await status(unwanted.id)).toMatchObject({ status: 'dismissed' })
+
+  await page.goto('/links/history')
+  await expect(row(page, "You dismissed Billy's request")).toContainText('unwanted.txt')
+  await expect(row(page, "You approved Billy's request")).toContainText(link)
+
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await row(page, 'Billy').getByRole('button', { name: 'Remove' }).click()
+  await expect(row(page, 'Billy')).toHaveCount(0)
+  expect((await request.get('/api/agent/requests', { headers })).status()).toBe(401)
 })

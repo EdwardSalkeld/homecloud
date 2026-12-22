@@ -179,6 +179,10 @@ type Upload struct {
 }
 
 func (l *Library) StartUpload(ctx context.Context, request NewUpload) (Upload, error) {
+	return l.startUpload(ctx, request, nil)
+}
+
+func (l *Library) startUpload(ctx context.Context, request NewUpload, agentID *string) (Upload, error) {
 	name, err := cleanName(request.Name)
 	if err != nil {
 		return Upload{}, err
@@ -211,9 +215,9 @@ func (l *Library) StartUpload(ctx context.Context, request NewUpload) (Upload, e
 
 	upload := Upload{ContentType: cleanContentType(request.ContentType)}
 	err = l.db.QueryRow(ctx, `
-		INSERT INTO files (folder, name, size, content_type, replace_existing)
-		VALUES ($1, $2, $3, $4, $5) RETURNING id::text`,
-		folder, name, request.Size, upload.ContentType, request.OnConflict == "replace").Scan(&upload.ID)
+		INSERT INTO files (folder, name, size, content_type, replace_existing, agent_id)
+		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`,
+		folder, name, request.Size, upload.ContentType, request.OnConflict == "replace", agentID).Scan(&upload.ID)
 	if err != nil {
 		return Upload{}, fmt.Errorf("record upload: %w", err)
 	}
@@ -364,6 +368,9 @@ func (l *Library) Delete(ctx context.Context, id string) error {
 			if err := l.store.Unshare(ctx, share.Token, share.ExpiresAt); err != nil {
 				return err
 			}
+			if err := logShare(ctx, tx, "revoked", nil, share.Token); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM shares WHERE file_id = $1`, id); err != nil {
 			return fmt.Errorf("remove links: %w", err)
@@ -453,9 +460,24 @@ func (l *Library) erase(ctx context.Context, id, condition string) error {
 	})
 }
 
-func (l *Library) CreateShare(ctx context.Context, id string, lifetime time.Duration) (Share, error) {
+func checkLifetime(lifetime time.Duration) error {
 	if lifetime < minShareLifetime || lifetime > MaxShareLifetime {
-		return Share{}, invalid("Links can last from a minute to 30 days.")
+		return invalid("Links can last from a minute to 30 days.")
+	}
+	return nil
+}
+
+func (l *Library) CreateShare(ctx context.Context, id string, lifetime time.Duration) (Share, error) {
+	return l.createShare(ctx, id, lifetime, func(tx pgx.Tx, share Share) error {
+		return logShare(ctx, tx, "created", nil, share.Token)
+	})
+}
+
+// createShare runs record after recording the link and before making it work,
+// so an error there means nothing was shared.
+func (l *Library) createShare(ctx context.Context, id string, lifetime time.Duration, record func(pgx.Tx, Share) error) (Share, error) {
+	if err := checkLifetime(lifetime); err != nil {
+		return Share{}, err
 	}
 	expires := time.Now().Add(lifetime).Truncate(time.Second)
 	share := Share{Token: newToken(), FileID: &id, ExpiresAt: &expires}
@@ -474,6 +496,9 @@ func (l *Library) CreateShare(ctx context.Context, id string, lifetime time.Dura
 			share.Token, id, expires).Scan(&share.Name, &share.Size, &contentType, &share.CreatedAt)
 		if err != nil {
 			return fmt.Errorf("record link: %w", err)
+		}
+		if err := record(tx, share); err != nil {
+			return err
 		}
 		copied = true
 		return l.store.Share(ctx, id, share.Token, share.Name, contentType, share.ExpiresAt)
@@ -499,17 +524,26 @@ func (l *Library) Shares(ctx context.Context) ([]Share, error) {
 }
 
 func (l *Library) RevokeShare(ctx context.Context, token string) error {
-	var expires *time.Time
-	if err := l.db.QueryRow(ctx, `SELECT expires_at FROM shares WHERE token = $1`, token).Scan(&expires); err != nil {
-		return notFound(err)
-	}
-	if err := l.store.Unshare(ctx, token, expires); err != nil {
-		return err
-	}
-	if _, err := l.db.Exec(ctx, `DELETE FROM shares WHERE token = $1`, token); err != nil {
-		return fmt.Errorf("remove link: %w", err)
-	}
-	return nil
+	return l.removeShare(ctx, token, "revoked", nil)
+}
+
+func (l *Library) removeShare(ctx context.Context, token, event string, agent *string) error {
+	return pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
+		var expires *time.Time
+		if err := tx.QueryRow(ctx, `SELECT expires_at FROM shares WHERE token = $1 FOR UPDATE`, token).Scan(&expires); err != nil {
+			return notFound(err)
+		}
+		if err := l.store.Unshare(ctx, token, expires); err != nil {
+			return err
+		}
+		if err := logShare(ctx, tx, event, agent, token); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM shares WHERE token = $1`, token); err != nil {
+			return fmt.Errorf("remove link: %w", err)
+		}
+		return nil
+	})
 }
 
 // Tidy removes expired links, abandoned uploads and files past their time in
@@ -535,7 +569,7 @@ func (l *Library) Tidy(ctx context.Context) error {
 	}
 	now := time.Now()
 	each(`SELECT token FROM shares WHERE expires_at <= $1`, now,
-		func(token string) error { return l.RevokeShare(ctx, token) })
+		func(token string) error { return l.removeShare(ctx, token, "expired", nil) })
 	each(`SELECT id::text FROM files WHERE status = 'uploading' AND created_at < $1`, now.Add(-abandonedUploadAge),
 		func(id string) error { return l.erase(ctx, id, `status = 'uploading'`) })
 	each(`SELECT id::text FROM files WHERE status = 'ready' AND deleted_at < $1`, now.Add(-TrashLifetime),
