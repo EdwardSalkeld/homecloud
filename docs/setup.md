@@ -57,5 +57,5 @@ Run the Deploy Worker workflow, which also runs when `worker/` changes on
 
 Contents are stored by ID, and only Postgres knows their names, so a restore
 needs both the database dump and the mirrored bucket. Restore the database, copy
-the mirror back into `homecloud-files`, and start the app. Links to files do not
+the mirror's `current` directory back into `homecloud-files`, and start the app. Links to files do not
 survive: revoke them and create new ones.

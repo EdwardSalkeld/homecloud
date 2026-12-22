@@ -166,7 +166,9 @@ It may face the internet later, so it is built as if it already does:
 
 R2 would otherwise hold the only copy of each file. A nightly job on `kite`
 mirrors the `files` bucket into `/data/full`, which is already backed up
-off-site by restic. It uses a read-only token.
+off-site by restic. It uses a read-only token. A file gone from the bucket is
+set aside for 30 days, so emptying the bucket does not empty the mirror. A file
+deleted for good can therefore stay in backups for some time.
 
 Postgres is already dumped and backed up nightly. Because objects never change
 and stay for 30 days after deletion, a restored database matches a recent
