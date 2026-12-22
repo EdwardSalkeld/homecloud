@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { device, size, trashExpiry } from './format.ts'
+import { duration, device, size, trashExpiry } from './format.ts'
 
 test('sizes', () => {
   expect(size(0)).toBe('0 B')
@@ -27,4 +27,13 @@ test('devices', () => {
     ),
   ).toBe('Chrome on Mac')
   expect(device('curl/8')).toBe('Unknown device')
+})
+
+test('durations', () => {
+  expect([86400, 172800, 5400, 61].map(duration)).toEqual([
+    '1 day',
+    '2 days',
+    '90 minutes',
+    '61 seconds',
+  ])
 })

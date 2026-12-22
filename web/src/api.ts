@@ -18,6 +18,31 @@ export type Share = {
   created_at: string
   expires_at: string | null
 }
+export type ShareRequest = {
+  id: string
+  agent: string
+  file_id: string
+  name: string
+  size: number
+  content_type: string
+  seconds: number
+  reason: string
+  created_at: string
+  status: 'pending' | 'approved' | 'dismissed' | 'withdrawn' | 'ended' | 'deleted'
+  share: Share | null
+}
+export type LogEntry = {
+  id: number
+  at: string
+  event: 'requested' | 'approved' | 'dismissed' | 'withdrawn' | 'created' | 'revoked' | 'expired'
+  agent: string | null
+  name: string
+  size: number
+  reason: string
+  token: string | null
+  expires_at: string | null
+}
+export type Agent = { id: string; label: string; created_at: string; last_used_at: string | null }
 export type Session = { max_file_bytes: number; share_origin: string }
 export type Passkey = {
   id: string

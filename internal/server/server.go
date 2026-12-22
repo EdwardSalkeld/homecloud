@@ -70,6 +70,23 @@ func New(cfg config.Config, db *pgxpool.Pool, auth *auth.Auth, library *library.
 	private("POST /api/files/{id}/shares", s.createShare)
 	private("GET /api/shares", s.shares)
 	private("DELETE /api/shares/{token}", s.revokeShare)
+	private("GET /api/share-log", s.shareLog)
+
+	private("GET /api/requests", s.requests)
+	private("GET /api/requests/{id}", s.request)
+	private("POST /api/requests/{id}/approve", s.approveRequest)
+	private("POST /api/requests/{id}/dismiss", s.dismissRequest)
+	private("GET /api/agents", s.agents)
+	private("DELETE /api/agents/{id}", s.removeAgent)
+
+	// Everything an agent's token can do. It is not accepted anywhere else.
+	agent := func(pattern string, handler agentHandler) { mux.HandleFunc(pattern, s.forAgent(handler)) }
+	agent("POST /api/agent/uploads", s.startAgentUpload)
+	agent("POST /api/agent/uploads/{id}/finish", s.finishAgentUpload)
+	agent("POST /api/agent/files/{id}/requests", s.requestShare)
+	agent("GET /api/agent/requests", s.agentRequests)
+	agent("GET /api/agent/requests/{id}", s.agentRequest)
+	agent("DELETE /api/agent/requests/{id}", s.withdrawRequest)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "Not found.") })
 	mux.HandleFunc("/", s.app)
@@ -193,6 +210,8 @@ func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
 		fail(w, http.StatusNotFound, "That no longer exists.")
 	case errors.Is(err, library.ErrConflict):
 		fail(w, http.StatusConflict, "Something with that name is already there.")
+	case errors.Is(err, library.ErrDecided):
+		fail(w, http.StatusConflict, "That request has already been dealt with.")
 	case errors.Is(err, auth.ErrLastPasskey):
 		fail(w, http.StatusConflict, "This is your only passkey. Add another before removing it.")
 	case errors.Is(err, auth.ErrDenied):

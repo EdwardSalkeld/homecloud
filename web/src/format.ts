@@ -24,6 +24,19 @@ const dateTimeFormat = new Intl.DateTimeFormat('en-GB', {
 export const date = (value: string) => dateFormat.format(new Date(value))
 export const dateTime = (value: string) => dateTimeFormat.format(new Date(value))
 
+/** "2 days" for 172800, in the largest unit that fits exactly. */
+export function duration(seconds: number): string {
+  const [unit, length] = (
+    [
+      ['day', 86400],
+      ['hour', 3600],
+      ['minute', 60],
+    ] as const
+  ).find(([, length]) => seconds % length === 0) ?? ['second', 1]
+  const count = seconds / length
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
+}
+
 const TRASH_DAYS = 30
 
 export function trashExpiry(deletedAt: string): string {

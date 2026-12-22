@@ -22,29 +22,35 @@ import (
 
 const usage = `Usage: homecloud <command>
 
-  serve           run the web app
-  enrol           print a one-time link that registers a passkey
-  check-storage   try every storage operation the app needs
+  serve                 run the web app
+  enrol                 print a one-time link that registers a passkey
+  create-agent <name>   print a token that can add files and ask to share them,
+                        replacing any earlier token for that name
+  check-storage         try every storage operation the app needs
 `
 
 const tidyInterval = 5 * time.Minute
 
 func main() {
-	if len(os.Args) != 2 {
+	arguments := 2
+	if len(os.Args) > 1 && os.Args[1] == "create-agent" {
+		arguments = 3
+	}
+	if len(os.Args) != arguments {
 		fmt.Fprint(os.Stderr, usage)
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, os.Args[1]); err != nil {
+	if err := run(ctx, os.Args[1], os.Args[2:]); err != nil {
 		fmt.Fprintln(os.Stderr, "homecloud:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, command string) error {
+func run(ctx context.Context, command string, arguments []string) error {
 	switch command {
-	case "serve", "enrol", "check-storage":
+	case "serve", "enrol", "create-agent", "check-storage":
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("unknown command %q", command)
@@ -79,6 +85,15 @@ func run(ctx context.Context, command string) error {
 			return err
 		}
 		fmt.Printf("Open this link within 15 minutes to register a passkey. It works once.\n\n%s\n", link)
+		return nil
+	}
+	if command == "create-agent" {
+		token, err := passkeys.CreateAgent(ctx, arguments[0])
+		if err != nil {
+			return err
+		}
+		// Alone on standard output, so that it can be piped into a secret store.
+		fmt.Println(token)
 		return nil
 	}
 

@@ -334,7 +334,7 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
 }
 
 const HOUR = 60 * 60
-const DURATIONS = [
+export const DURATIONS = [
   { label: '1 hour', seconds: HOUR },
   { label: '1 day', seconds: 24 * HOUR },
   { label: '7 days', seconds: 7 * 24 * HOUR },

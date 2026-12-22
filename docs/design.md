@@ -56,6 +56,9 @@ browser and Cloudflare R2, so they never pass through the app's host.
 | `passkeys` | WebAuthn credentials and a label for each |
 | `sessions` | Hashed session tokens, the passkey that started each, last use and expiry |
 | `enrolments` | The hashed one-time link for registering a passkey |
+| `agents` | A name and hashed token for each program allowed in |
+| `share_requests` | A file an agent wants shared, for how long, why, and the answer |
+| `share_log` | Everything asked for, shared, revoked and expired |
 
 A folder is a path on the file row, not an object in its own right. Empty
 folders therefore do not exist.
@@ -142,9 +145,55 @@ does not appear in the URL.
 - Links keep working when the home connection is down.
 - There are no download counts, because the Worker cannot reach Postgres.
 
+## Agents
+
+An agent is a program, such as an assistant, that adds files and asks for them
+to be shared. It has a token instead of a passkey. The token works only under
+`/api/agent/`, where it can:
+
+- Upload files to a folder named after the agent, without replacing any.
+- Ask to share a file it uploaded, with a lifetime and a reason.
+- Check its own requests, including the public link once approved.
+- Withdraw its own requests, which revokes the link if there is one.
+
+It cannot list, read, change or delete files, and it cannot create a link.
+
+```mermaid
+sequenceDiagram
+  participant Agent
+  participant App
+  participant Me
+  Agent->>App: Upload the file
+  Agent->>App: Ask to share it
+  App-->>Agent: Page for approving it
+  Agent->>Me: Sends that page's address
+  Me->>App: Log in, check the file, approve
+  App-->>Me: Public link
+  Agent->>App: Check the request
+  App-->>Agent: Public link
+```
+
+Knowing the address of the page is not enough to approve: that needs a login.
+Otherwise the agent, which also knows it, could approve its own request. The
+file cannot change between being checked and being shared, because stored
+contents never change.
+
+`homecloud create-agent <name>` on the host prints a token. Running it again
+replaces the token. Removing an agent in Settings stops its token at once.
+
+## Sharing history
+
+Every request, answer, link, revocation and expiry is added to `share_log`, in
+the same transaction as the change itself. The entries hold their own copy of
+the file name and link, so they outlast both.
+
+A trigger refuses to change or remove entries, and no route offers to. That
+guards against faults in the app and misuse of a token. It does not guard
+against someone with administrator access to the host or database.
+
 ## Login
 
-- Passkeys are the only way to log in. There is no password.
+- Passkeys are the only way for a person to log in. There is no password.
 - The first passkey is enrolled through a one-time link printed by a command on
   the host. The same command is the recovery route.
 - Adding another passkey requires being logged in. At least two should be
