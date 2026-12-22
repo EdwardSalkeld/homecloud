@@ -1,0 +1,190 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { expect, test as base, type Page } from '@playwright/test'
+
+let client = 0
+
+const test = base.extend<{ page: Page }>({
+  page: async ({ page }, use) => {
+    const problems: string[] = []
+    page.on('console', (message) => {
+      // Browsers log every refused request; the tests cause some on purpose.
+      if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
+        problems.push(message.text())
+      }
+    })
+    page.on('pageerror', (error) => problems.push(String(error)))
+    // Each test is a different client to the login rate limit.
+    const address = `192.0.2.${++client}`
+    await page.route('**/api/auth/**', (route, request) =>
+      route.continue({ headers: { ...request.headers(), 'x-real-ip': address } }),
+    )
+    const devtools = await page.context().newCDPSession(page)
+    await devtools.send('WebAuthn.enable')
+    await devtools.send('WebAuthn.addVirtualAuthenticator', {
+      options: {
+        protocol: 'ctap2',
+        transport: 'internal',
+        hasResidentKey: true,
+        hasUserVerification: true,
+        isUserVerified: true,
+        automaticPresenceSimulation: true,
+      },
+    })
+    await use(page)
+    expect(problems).toEqual([])
+  },
+})
+
+function enrolmentLink(): string {
+  const output = execFileSync('../homecloud', ['enrol'], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOMECLOUD_ORIGIN: 'http://localhost:8094',
+      HOMECLOUD_SHARE_ORIGIN: 'https://share.example.test',
+    },
+  })
+  return /http\S+/.exec(output)![0]
+}
+
+async function enrol(page: Page) {
+  await page.goto(enrolmentLink())
+  await page.getByRole('button', { name: 'Register passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
+}
+
+const file = (name: string, contents: string) => ({
+  name,
+  mimeType: 'text/plain',
+  buffer: Buffer.from(contents),
+})
+
+async function upload(page: Page, ...files: ReturnType<typeof file>[]) {
+  await page.getByLabel('Choose files to upload').setInputFiles(files)
+}
+
+const row = (page: Page, name: string) =>
+  page.getByRole('main').getByRole('listitem').filter({ hasText: name })
+
+test('log in, out and in again with a passkey', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Log in with a passkey' })).toBeVisible()
+
+  const link = enrolmentLink()
+  await page.goto(link)
+  await page.getByLabel('Name for this passkey').fill('Test device')
+  await page.getByRole('button', { name: 'Register passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'Files' })).toBeVisible()
+  expect(page.url()).not.toContain('#')
+
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await expect(row(page, 'Test device')).toContainText('used for this login')
+  await page.getByRole('button', { name: 'Log out' }).click()
+  await page.getByRole('button', { name: 'Log in with a passkey' }).click()
+  await expect(row(page, 'Test device')).toBeVisible()
+
+  await page.goto('about:blank')
+  await page.goto(link)
+  await page.getByRole('button', { name: 'Register passkey' }).click()
+  await expect(page.getByRole('alert')).toHaveText(
+    'This link has expired or has already been used.',
+  )
+})
+
+test('a passkey this server does not know is refused', async ({ page }) => {
+  await enrol(page)
+  await page.getByRole('link', { name: 'Settings' }).click()
+  const mine = row(page, 'used for this login')
+  await mine.getByRole('button', { name: 'Remove' }).click()
+  await page.getByRole('button', { name: 'Log in with a passkey' }).click()
+  await expect(page.getByRole('alert')).toHaveText("That passkey wasn't accepted.")
+})
+
+test('upload, organise, search and download', async ({ page }) => {
+  await enrol(page)
+  const main = page.getByRole('main')
+  await page.getByRole('button', { name: 'New folder' }).click()
+  await page.getByLabel('Name').fill('Household')
+  await page.getByRole('button', { name: 'Open folder' }).click()
+  await upload(page, file('Boiler manual.txt', 'turn it off'), file('empty.txt', ''))
+  await expect(row(page, 'Boiler manual.txt')).toBeVisible()
+  await expect(row(page, 'empty.txt')).toBeVisible()
+
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download Boiler manual.txt' }).click()
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('Boiler manual.txt')
+  expect(readFileSync(await download.path(), 'utf8')).toBe('turn it off')
+
+  await main.getByRole('button', { name: /^Boiler manual/ }).click()
+  await page.getByLabel('Note').fill('serviced in May')
+  await page.getByLabel('Name', { exact: true }).fill('Boiler guide.txt')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(row(page, 'Boiler guide.txt')).toContainText('serviced in May')
+
+  await page.getByPlaceholder('Search files').fill('serviced')
+  await expect(page.getByRole('heading', { name: 'Results for “serviced”' })).toBeVisible()
+  await expect(row(page, 'Boiler guide.txt')).toContainText('Household')
+
+  await page.goto('/?folder=Household')
+  await page.getByRole('button', { name: 'Rename or delete folder' }).click()
+  await page.getByLabel('Folder path').fill('Home/Manuals')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(row(page, 'Boiler guide.txt')).toBeVisible()
+  await expect(page).toHaveURL(/Home%2FManuals/)
+})
+
+test('uploads with a problem ask what to do', async ({ page }) => {
+  await enrol(page)
+  const uploads = page.getByRole('region', { name: 'Uploads' })
+  await upload(page, file('twice.txt', 'one'))
+  await expect(uploads).toContainText('Uploads finished')
+  await uploads.getByRole('button', { name: 'Clear' }).click()
+
+  await upload(page, file('twice.txt', 'two'))
+  await expect(uploads).toContainText('A file with this name is already there.')
+  await uploads.getByRole('button', { name: 'Keep both' }).click()
+  await expect(row(page, 'twice (2).txt')).toBeVisible()
+
+  await upload(page, file('huge.bin', 'x'.repeat(1_000_001)))
+  await expect(uploads).toContainText('Too big. Files can be up to 1.0 MB.')
+})
+
+test('share a file and revoke the link', async ({ page }) => {
+  await enrol(page)
+  await upload(page, file('shared.txt', 'hello'))
+  await row(page, 'shared.txt').getByRole('button').click()
+  await page.getByLabel('Lasts').selectOption('1 day')
+  await page.getByRole('button', { name: 'Create link' }).click()
+  await expect(page.getByLabel('Link to shared.txt')).toHaveValue(
+    /^https:\/\/share\.example\.test\/[\w-]{22}$/,
+  )
+  await expect(page.getByRole('dialog')).toContainText(/Expires \d+ \w+ \d{4}/)
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(row(page, 'shared.txt')).toContainText('Shared')
+
+  await page.getByRole('link', { name: 'Links' }).click()
+  await page.getByRole('button', { name: 'Revoke' }).click()
+  await expect(page.getByText('No active links')).toBeVisible()
+})
+
+test('delete, undo, restore and delete for good', async ({ page }) => {
+  await enrol(page)
+  await upload(page, file('doomed.txt', 'bye'))
+  const trash = async () => {
+    await row(page, 'doomed.txt').getByRole('button').click()
+    await page.getByRole('button', { name: 'Move to trash' }).click()
+    await expect(row(page, 'doomed.txt')).toHaveCount(0)
+  }
+  await trash()
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(row(page, 'doomed.txt')).toBeVisible()
+
+  await trash()
+  await page.getByRole('link', { name: 'Trash' }).click()
+  await expect(row(page, 'doomed.txt')).toContainText('deleted for good on')
+  await row(page, 'doomed.txt').getByRole('button', { name: 'Delete now' }).click()
+  await page.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(page.getByText('The trash is empty')).toBeVisible()
+})
