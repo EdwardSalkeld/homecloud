@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronRight,
   Download,
   Folder as FolderIcon,
@@ -51,11 +53,7 @@ function SearchResults({ query }: { query: string }) {
       {results.data?.length === 0 && (
         <Empty title="Nothing found">Search looks at file names, folders and notes.</Empty>
       )}
-      <ul className="rows">
-        {results.data?.map((file) => (
-          <FileRow key={file.id} file={file} showFolder onOpen={() => setOpen(file)} />
-        ))}
-      </ul>
+      {results.data && <FileList files={results.data} showFolder onOpen={setOpen} />}
       {open && <FileDialog file={open} onClose={() => setOpen(null)} />}
     </>
   )
@@ -130,12 +128,12 @@ function FolderView({ folder }: { folder: string }) {
             </button>
           )}
           <button
-            className="icon"
+            className="new-folder"
             aria-label="New folder"
             title="New folder"
             onClick={() => setDialog('new-folder')}
           >
-            <FolderPlus />
+            <FolderPlus /> <span>New folder</span>
           </button>
           <button className="primary" onClick={() => picker.current?.click()}>
             <Upload /> Upload
@@ -162,25 +160,29 @@ function FolderView({ folder }: { folder: string }) {
             : 'Upload files with the button above, or drop them here.'}
         </Empty>
       )}
-      <ul className="rows">
-        {listing.data?.folders.map((child) => (
-          <li key={child.path} className="row">
-            <Link className="row-main" to={folderLink(child.path)}>
-              <FolderIcon className="folder-icon" />
-              <span className="row-text">
-                <span className="row-name">{child.name}</span>
-                <small>
-                  {child.files} file{child.files === 1 ? '' : 's'}, {size(child.size)}
-                </small>
-              </span>
-              <ChevronRight className="row-chevron" aria-hidden />
-            </Link>
-          </li>
-        ))}
-        {listing.data?.files.map((file) => (
-          <FileRow key={file.id} file={file} onOpen={() => setOpenFile(file)} />
-        ))}
-      </ul>
+      {!!listing.data?.folders.length && (
+        <section className="folders">
+          <h2>
+            Folders <span>{listing.data.folders.length}</span>
+          </h2>
+          <ul>
+            {listing.data.folders.map((child) => (
+              <li key={child.path}>
+                <Link to={folderLink(child.path)}>
+                  <FolderIcon aria-hidden />
+                  <span className="row-text">
+                    <span className="row-name">{child.name}</span>
+                    <small>
+                      {child.files} file{child.files === 1 ? '' : 's'} · {size(child.size)}
+                    </small>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {listing.data && <FileList files={listing.data.files} onOpen={setOpenFile} />}
 
       {openFile && <FileDialog file={openFile} onClose={() => setOpenFile(null)} />}
       {dialog === 'new-folder' && (
@@ -191,35 +193,96 @@ function FolderView({ folder }: { folder: string }) {
   )
 }
 
-function FileRow(props: { file: StoredFile; showFolder?: boolean; onOpen: () => void }) {
-  const { file } = props
+const columns = { name: 'Name', created_at: 'Date added', size: 'Size' }
+type Column = keyof typeof columns
+
+function FileList({
+  files,
+  showFolder,
+  onOpen,
+}: {
+  files: StoredFile[]
+  showFolder?: boolean
+  onOpen: (file: StoredFile) => void
+}) {
+  const [sort, setSort] = useState<{ column: Column; ascending: boolean } | null>(null)
+  if (!files.length) return null
+  const sorted = sort
+    ? [...files].sort((a, b) => {
+        const difference =
+          sort.column === 'size'
+            ? a.size - b.size
+            : sort.column === 'created_at'
+              ? Date.parse(a.created_at) - Date.parse(b.created_at)
+              : a.name.localeCompare(b.name, undefined, { numeric: true })
+        return sort.ascending ? difference : -difference
+      })
+    : files
   return (
-    <li className="row">
-      <button className="row-main" onClick={props.onOpen}>
-        <FileIcon type={file.content_type} />
-        <span className="row-text">
-          <span className="row-name">{file.name}</span>
-          <small>
-            {props.showFolder && `${file.folder || 'Files'} · `}
-            {size(file.size)} · {date(file.created_at)}
-            {file.note && ` · ${file.note}`}
-          </small>
-        </span>
-        {file.links > 0 && (
-          <span className="badge">
-            <Link2 aria-hidden /> Shared
-          </span>
-        )}
-      </button>
-      <a
-        className="button icon"
-        href={`/api/files/${file.id}/download`}
-        aria-label={`Download ${file.name}`}
-        title="Download"
-      >
-        <Download />
-      </a>
-    </li>
+    <section className="file-list">
+      <div className="columns" role="group" aria-label="Sort files">
+        <span className="compact">Sort by</span>
+        {(Object.keys(columns) as Column[]).map((column) => {
+          const active = sort?.column === column
+          return (
+            <button
+              key={column}
+              className="quiet"
+              title={`Sort by ${columns[column].toLowerCase()}`}
+              onClick={() =>
+                setSort({ column, ascending: active ? !sort.ascending : column === 'name' })
+              }
+            >
+              {columns[column]}
+              {active &&
+                (sort.ascending ? (
+                  <ArrowUp aria-label="ascending" />
+                ) : (
+                  <ArrowDown aria-label="descending" />
+                ))}
+            </button>
+          )
+        })}
+      </div>
+      <ul className="rows">
+        {sorted.map((file) => (
+          <li className="row" key={file.id}>
+            <button className="row-main" onClick={() => onOpen(file)}>
+              <FileIcon type={file.content_type} />
+              <span className="row-text">
+                <span className="row-name">{file.name}</span>
+                {(showFolder || file.note) && (
+                  <small>
+                    {[showFolder && (file.folder || 'Files'), file.note]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
+                )}
+                <small className="compact">
+                  {size(file.size)} · {date(file.created_at)}
+                </small>
+              </span>
+              {file.links > 0 && (
+                <span className="badge">
+                  <Link2 aria-hidden />
+                  Shared
+                </span>
+              )}
+              <time dateTime={file.created_at}>{date(file.created_at)}</time>
+              <span className="bytes">{size(file.size)}</span>
+            </button>
+            <a
+              className="button icon"
+              href={`/api/files/${file.id}/download`}
+              aria-label={`Download ${file.name}`}
+              title="Download"
+            >
+              <Download />
+            </a>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -247,14 +310,18 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
 
   return (
     <Dialog title={file.name} onClose={onClose}>
-      <p className="meta">
-        {size(file.size)}, added {dateTime(file.created_at)}
-      </p>
-      <a className="button primary wide" href={`/api/files/${file.id}/download`}>
-        <Download /> Download
-      </a>
-      <ShareSection file={file} />
-      <EditSection file={file} onSaved={onClose} />
+      <div className="file-summary">
+        <p className="meta">
+          {size(file.size)}, added {dateTime(file.created_at)}
+        </p>
+        <a className="button primary" href={`/api/files/${file.id}/download`}>
+          <Download /> Download
+        </a>
+      </div>
+      <div className="file-options">
+        <ShareSection file={file} />
+        <EditSection file={file} onSaved={onClose} />
+      </div>
       <section>
         <button className="danger" disabled={remove.busy} onClick={trash}>
           Move to trash

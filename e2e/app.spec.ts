@@ -112,6 +112,16 @@ test('upload, organise, search and download', async ({ page }) => {
   await expect(row(page, 'Boiler manual.txt')).toBeVisible()
   await expect(row(page, 'empty.txt')).toBeVisible()
 
+  const sort = page.getByRole('group', { name: 'Sort files' })
+  const first = main.getByRole('listitem').first()
+  await sort.getByRole('button', { name: 'Size' }).click()
+  await expect(first).toContainText('Boiler manual.txt')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await sort.getByRole('button', { name: /Size/ }).click()
+  await expect(first).toContainText('empty.txt')
+  await sort.getByRole('button', { name: 'Name' }).click()
+  await expect(first).toContainText('Boiler manual.txt')
+
   const downloading = page.waitForEvent('download')
   await page.getByRole('link', { name: 'Download Boiler manual.txt' }).click()
   const download = await downloading

@@ -129,10 +129,11 @@ export function CopyButton({ text }: { text: string }) {
 }
 
 export function FileIcon({ type }: { type: string }) {
-  if (type.startsWith('image/')) return <FileImage />
+  if (type.startsWith('image/')) return <FileImage className="image" />
   if (type.startsWith('video/')) return <FileVideo />
-  if (type.startsWith('audio/')) return <Music />
-  if (type.startsWith('text/') || type === 'application/pdf') return <FileText />
+  if (type.startsWith('audio/')) return <Music className="audio" />
+  if (type.startsWith('text/') || type === 'application/pdf')
+    return <FileText className={type === 'application/pdf' ? 'pdf' : undefined} />
   return <File />
 }
 
