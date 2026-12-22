@@ -226,8 +226,8 @@ test('approve a file an agent asks to share', async ({ page, request }) => {
     (await request.get(`/api/agent/requests/${id}`, { headers })).json()
 
   await enrol(page)
-  await page.getByRole('link', { name: 'Settings' }).click()
-  await page.getByRole('button', { name: 'Log out' }).click()
+  // The link has to survive logging in on the way.
+  await page.context().clearCookies()
   const graph = await ask('graph.txt')
   expect(graph.public_url).toBeUndefined()
   await page.goto(graph.approve_url)
