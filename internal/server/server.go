@@ -200,7 +200,8 @@ func (s *Server) error(w http.ResponseWriter, r *http.Request, err error) {
 	case r.Context().Err() != nil:
 		// The browser has gone, so nobody will read a reply.
 	default:
-		slog.Error("request failed", "method", r.Method, "path", r.URL.Path, "error", err)
+		// The pattern, not the path, because a path can hold a link's token.
+		slog.Error("request failed", "route", r.Pattern, "error", err)
 		fail(w, http.StatusInternalServerError, "Something went wrong.")
 	}
 }
