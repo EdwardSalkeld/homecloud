@@ -51,6 +51,7 @@ func put(url, contentType, body string) (int, error) {
 		return 0, err
 	}
 	request.Header.Set("Content-Type", contentType)
+	request.Header.Set("If-None-Match", "*")
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		return 0, err
@@ -70,7 +71,12 @@ func (f fixture) upload(folder, name, body, onConflict string) library.File {
 	if status != http.StatusOK {
 		f.t.Fatalf("upload gave %d", status)
 	}
-	file, err := f.FinishUpload(f.t.Context(), upload.ID)
+	return f.finish(upload.ID)
+}
+
+func (f fixture) finish(id string) library.File {
+	f.t.Helper()
+	file, err := f.FinishUpload(f.t.Context(), id)
 	f.must(err)
 	return file
 }
@@ -161,6 +167,25 @@ func TestUnfinishedAndWrongUploadsStayHidden(t *testing.T) {
 	}
 }
 
+func TestUploadURLCannotOverwrite(t *testing.T) {
+	f := setup(t)
+	upload, err := f.StartUpload(t.Context(), library.NewUpload{Name: "a.txt", Size: 5, ContentType: "text/plain"})
+	f.must(err)
+	for _, attempt := range []struct {
+		body string
+		want int
+	}{{"first", http.StatusOK}, {"other", http.StatusPreconditionFailed}} {
+		status, err := put(upload.URL, upload.ContentType, attempt.body)
+		f.must(err)
+		if status != attempt.want {
+			t.Errorf("uploading %q gave %d, want %d", attempt.body, status, attempt.want)
+		}
+	}
+	if body, _ := f.contents(f.finish(upload.ID).ID); body != "first" {
+		t.Errorf("file holds %q", body)
+	}
+}
+
 func TestUploadLimits(t *testing.T) {
 	f := setup(t)
 	for _, size := range []int64{-1, 1_000_001} {
@@ -221,8 +246,10 @@ func TestUpdate(t *testing.T) {
 	f.expectError(err, library.ErrConflict)
 	_, err = f.Update(t.Context(), file.ID, library.Change{Name: ptr("../b.txt")})
 	f.expectInvalid(err)
-	_, err = f.Update(t.Context(), "not-a-uuid", library.Change{Name: ptr("c.txt")})
-	f.expectError(err, library.ErrNotFound)
+	for _, id := range []string{"not-a-uuid", "\x00"} {
+		_, err = f.Update(t.Context(), id, library.Change{Name: ptr("c.txt")})
+		f.expectError(err, library.ErrNotFound)
+	}
 }
 
 func TestFolders(t *testing.T) {

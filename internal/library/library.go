@@ -433,8 +433,10 @@ func (l *Library) Purge(ctx context.Context, id string) error {
 }
 
 // erase deletes the contents before the record, so contents are never left
-// with nothing pointing at them.
+// with nothing pointing at them. Once started it ignores a cancelled request,
+// which would leave a record whose contents have gone.
 func (l *Library) erase(ctx context.Context, id, condition string) error {
+	ctx = context.WithoutCancel(ctx)
 	return pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
 		var found string
 		err := tx.QueryRow(ctx, `SELECT id::text FROM files WHERE id = $1 AND `+condition+` FOR UPDATE`, id).Scan(&found)
@@ -605,10 +607,10 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// notFound also covers an ID that is not a UUID.
+// notFound also covers an ID that is not a UUID, or not even valid text.
 func notFound(err error) error {
 	var pgErr *pgconn.PgError
-	if errors.Is(err, pgx.ErrNoRows) || errors.As(err, &pgErr) && pgErr.Code == "22P02" {
+	if errors.Is(err, pgx.ErrNoRows) || errors.As(err, &pgErr) && (pgErr.Code == "22P02" || pgErr.Code == "22021") {
 		return ErrNotFound
 	}
 	return err

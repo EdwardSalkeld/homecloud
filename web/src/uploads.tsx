@@ -45,6 +45,8 @@ function send(url: string, contentType: string, file: File, onProgress: (sent: n
     const request = new XMLHttpRequest()
     request.open('PUT', url)
     request.setRequestHeader('Content-Type', contentType)
+    // Part of what was signed: the URL must not overwrite a finished upload.
+    request.setRequestHeader('If-None-Match', '*')
     request.upload.onprogress = (event) => onProgress(event.loaded)
     request.onload = () =>
       request.status >= 200 && request.status < 300

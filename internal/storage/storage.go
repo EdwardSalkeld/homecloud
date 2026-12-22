@@ -15,12 +15,17 @@ import (
 
 	"github.com/EdwardSalkeld/homecloud/internal/config"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 const (
+	// Bounds one attempt at any call the app makes itself. The SDK sets no limit.
+	// The longest is copying the largest file between buckets.
+	callTimeout = time.Minute
+
 	uploadURLLifetime   = 15 * time.Minute
 	downloadURLLifetime = 5 * time.Minute
 
@@ -48,6 +53,7 @@ func New(cfg config.S3) *Storage {
 		BaseEndpoint: aws.String(cfg.Endpoint),
 		Region:       cfg.Region,
 		Credentials:  credentials.NewStaticCredentialsProvider(cfg.AccessKeyID, cfg.SecretAccessKey, ""),
+		HTTPClient:   awshttp.NewBuildableClient().WithTimeout(callTimeout),
 		// One hostname for every bucket, so the content security policy can
 		// name the endpoint itself.
 		UsePathStyle: true,
@@ -64,13 +70,15 @@ func New(cfg config.S3) *Storage {
 	}
 }
 
-// UploadURL signs a single PUT of exactly this size and type.
+// UploadURL signs a single PUT of exactly this size and type. The browser must
+// also send If-None-Match: *, so the URL cannot overwrite a finished upload.
 func (s *Storage) UploadURL(ctx context.Context, id, contentType string, size int64) (string, error) {
 	request, err := s.presign.PresignPutObject(ctx, &s3.PutObjectInput{
 		Bucket:        aws.String(s.files),
 		Key:           aws.String(id),
 		ContentType:   aws.String(contentType),
 		ContentLength: aws.Int64(size),
+		IfNoneMatch:   aws.String("*"),
 	}, s3.WithPresignExpires(uploadURLLifetime))
 	if err != nil {
 		return "", fmt.Errorf("sign upload: %w", err)
@@ -96,7 +104,7 @@ func (s *Storage) FileSize(ctx context.Context, id string) (int64, error) {
 		if isNotFound(err) {
 			return 0, ErrNotFound
 		}
-		return 0, fmt.Errorf("check stored file: %w", err)
+		return 0, fmt.Errorf("check stored file: %w", withoutURL(err))
 	}
 	return aws.ToInt64(head.ContentLength), nil
 }
@@ -122,7 +130,7 @@ func (s *Storage) Share(ctx context.Context, id, token, name, contentType string
 		Metadata:           map[string]string{ExpiryMetadata: expiry},
 	})
 	if err != nil {
-		return fmt.Errorf("copy file for sharing: %w", err)
+		return fmt.Errorf("copy file for sharing: %w", withoutURL(err))
 	}
 	return nil
 }
@@ -131,31 +139,44 @@ func (s *Storage) Unshare(ctx context.Context, token string, expires *time.Time)
 	return s.delete(ctx, s.shared, shareKey(token, expires))
 }
 
-// Check exercises every operation the app needs, using throwaway objects.
+// Check exercises every operation the app needs, using throwaway objects, and
+// that the service honours the parts of each the app relies on.
 func (s *Storage) Check(ctx context.Context) error {
 	id := "check-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	const body = "homecloud"
+	const body, contentType, name = "homecloud", "text/plain", "check é.txt"
 	expires := time.Now().Add(time.Hour)
+	cleanup := context.WithoutCancel(ctx)
+	defer s.DeleteFile(cleanup, id)
+	defer s.Unshare(cleanup, id, &expires)
 
-	uploadURL, err := s.UploadURL(ctx, id, "text/plain", int64(len(body)))
+	uploadURL, err := s.UploadURL(ctx, id, contentType, int64(len(body)))
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, uploadURL, strings.NewReader(body))
-	if err != nil {
+	upload := func(body string) (int, error) {
+		response, err := send(ctx, http.MethodPut, uploadURL, body, map[string]string{
+			"Content-Type": contentType, "If-None-Match": "*",
+		})
+		if err != nil {
+			return 0, fmt.Errorf("upload: %w", err)
+		}
+		return response.StatusCode, nil
+	}
+	if status, err := upload(body + " and more"); err != nil {
 		return err
+	} else if status == http.StatusOK {
+		return errors.New("upload: a file of the wrong size was accepted")
 	}
-	request.Header.Set("Content-Type", "text/plain")
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return fmt.Errorf("upload: %w", err)
+	if status, err := upload(body); err != nil {
+		return err
+	} else if status != http.StatusOK {
+		return fmt.Errorf("upload: status %d", status)
 	}
-	response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("upload: %s", response.Status)
+	if status, err := upload(body); err != nil {
+		return err
+	} else if status != http.StatusPreconditionFailed {
+		return fmt.Errorf("upload: overwriting a file gave status %d, not 412", status)
 	}
-	defer s.DeleteFile(context.WithoutCancel(ctx), id)
-
 	size, err := s.FileSize(ctx, id)
 	if err != nil {
 		return err
@@ -164,21 +185,33 @@ func (s *Storage) Check(ctx context.Context) error {
 		return fmt.Errorf("stored file is %d bytes, expected %d", size, len(body))
 	}
 
-	downloadURL, err := s.DownloadURL(ctx, id, "check.txt")
+	downloadURL, err := s.DownloadURL(ctx, id, name)
 	if err != nil {
 		return err
 	}
-	response, err = http.Get(downloadURL)
+	response, err := send(ctx, http.MethodGet, downloadURL, "", nil)
 	if err != nil {
 		return fmt.Errorf("download: %w", err)
 	}
-	response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		return fmt.Errorf("download: %s", response.Status)
 	}
+	if got := response.Header.Get("Content-Disposition"); got != attachment(name) {
+		return fmt.Errorf("download: the file name was not applied (Content-Disposition is %q)", got)
+	}
 
-	if err := s.Share(ctx, id, id, "check.txt", "text/plain", &expires); err != nil {
+	if err := s.Share(ctx, id, id, name, contentType, &expires); err != nil {
 		return err
+	}
+	shared, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.shared), Key: aws.String(shareKey(id, &expires)),
+	})
+	if err != nil {
+		return fmt.Errorf("check shared copy: %w", withoutURL(err))
+	}
+	if shared.Metadata[ExpiryMetadata] != strconv.FormatInt(expires.Unix(), 10) ||
+		aws.ToString(shared.ContentDisposition) != attachment(name) {
+		return errors.New("the shared copy lost its expiry or file name")
 	}
 	if err := s.Unshare(ctx, id, &expires); err != nil {
 		return err
@@ -186,10 +219,25 @@ func (s *Storage) Check(ctx context.Context) error {
 	return s.DeleteFile(ctx, id)
 }
 
+func send(ctx context.Context, method, address, body string, headers map[string]string) (*http.Response, error) {
+	request, err := http.NewRequestWithContext(ctx, method, address, strings.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	for name, value := range headers {
+		request.Header.Set(name, value)
+	}
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		return nil, withoutURL(err)
+	}
+	return response, response.Body.Close()
+}
+
 func (s *Storage) delete(ctx context.Context, bucket, key string) error {
 	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	if err != nil && !isNotFound(err) {
-		return fmt.Errorf("delete stored object: %w", err)
+		return fmt.Errorf("delete stored object: %w", withoutURL(err))
 	}
 	return nil
 }
@@ -206,6 +254,16 @@ func attachment(name string) string {
 		return value
 	}
 	return "attachment"
+}
+
+// withoutURL drops the address from a connection error. It would otherwise put
+// the token of a link that still works in the logs.
+func withoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return urlErr.Err
+	}
+	return err
 }
 
 func isNotFound(err error) bool {
