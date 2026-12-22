@@ -46,7 +46,7 @@ func TestEverythingPrivateNeedsLogin(t *testing.T) {
 		"GET /api/files", "GET /api/search", "GET /api/trash", "GET /api/folders",
 		"POST /api/folders/move", "POST /api/folders/delete",
 		"POST /api/uploads", "POST /api/uploads" + id + "/finish",
-		"GET /api/files" + id + "/download", "PATCH /api/files" + id, "DELETE /api/files" + id,
+		"GET /api/files" + id, "GET /api/files" + id + "/download", "PATCH /api/files" + id, "DELETE /api/files" + id,
 		"POST /api/files" + id + "/restore", "DELETE /api/trash" + id,
 		"POST /api/files" + id + "/shares", "GET /api/shares", "DELETE /api/shares/x",
 	} {

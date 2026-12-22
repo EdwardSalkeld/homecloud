@@ -44,7 +44,9 @@ func (s *Server) startAgentUpload(w http.ResponseWriter, r *http.Request, agent 
 // finishAgentUpload leaves out the details the user may have added since.
 func (s *Server) finishAgentUpload(w http.ResponseWriter, r *http.Request, agent auth.Agent) {
 	file, err := s.library.FinishAgentUpload(r.Context(), agent.ID, r.PathValue("id"))
-	s.result(w, r, map[string]string{"id": file.ID, "name": file.Name}, err)
+	s.result(w, r, map[string]string{
+		"id": file.ID, "name": file.Name, "url": s.cfg.Origin + "/files/" + file.ID,
+	}, err)
 }
 
 // agentRequest is what an agent sees of its own request.

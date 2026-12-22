@@ -59,6 +59,11 @@ func (s *Server) finishUpload(w http.ResponseWriter, r *http.Request) {
 	s.result(w, r, file, err)
 }
 
+func (s *Server) file(w http.ResponseWriter, r *http.Request) {
+	file, err := s.library.File(r.Context(), r.PathValue("id"))
+	s.result(w, r, file, err)
+}
+
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	url, err := s.library.DownloadURL(r.Context(), r.PathValue("id"))
 	if err != nil {

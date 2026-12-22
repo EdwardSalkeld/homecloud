@@ -11,7 +11,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { useRef, useState, type DragEvent, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type Folder, type Share, type StoredFile } from './api.ts'
 import {
   CopyButton,
@@ -286,7 +286,63 @@ function FileList({
   )
 }
 
+/** A file on its own page, which agents link to. */
+export function FilePage() {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const file = useQuery({
+    queryKey: ['file', id],
+    queryFn: () => api<StoredFile>('GET', `/api/files/${id}`),
+  })
+  if (file.isPending) return null
+  if (file.isError) return <ErrorText>{file.error.message}</ErrorText>
+  const { data } = file
+  return (
+    <div className="file-page">
+      <div>
+        <Link to={folderLink(data.folder)}>{data.folder || 'Files'}</Link>
+        <h1>{data.name}</h1>
+      </div>
+      {data.deleted_at ? (
+        <p className="notice">
+          This file is in the <Link to="/trash">trash</Link>.
+        </p>
+      ) : (
+        <FileDetails
+          // Starts the form again if the details change.
+          key={JSON.stringify([data.id, data.name, data.folder, data.note])}
+          file={data}
+          onTrashed={() => void navigate(folderLink(data.folder))}
+        />
+      )}
+    </div>
+  )
+}
+
 function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }) {
+  return (
+    <Dialog title={file.name} onClose={onClose}>
+      <FileDetails file={file} onSaved={onClose} onTrashed={onClose} />
+    </Dialog>
+  )
+}
+
+function Preview({ file }: { file: StoredFile }) {
+  const [failed, setFailed] = useState(false)
+  // Browsers can't show every type of image.
+  if (failed || !file.content_type.startsWith('image/')) return null
+  return (
+    <img
+      className="preview"
+      src={`/api/files/${file.id}/download`}
+      alt={file.name}
+      onError={() => setFailed(true)}
+    />
+  )
+}
+
+function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed: () => void }) {
+  const { file, onSaved, onTrashed } = props
   const queryClient = useQueryClient()
   const toast = useToast()
   const remove = useAction()
@@ -294,7 +350,7 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
   const trash = async () => {
     const done = await remove.run(() => api('DELETE', `/api/files/${file.id}`))
     if (!done) return
-    onClose()
+    onTrashed()
     await queryClient.invalidateQueries()
     toast({
       text: `Moved ${file.name} to the trash`,
@@ -309,7 +365,8 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
   }
 
   return (
-    <Dialog title={file.name} onClose={onClose}>
+    <>
+      <Preview file={file} />
       <div className="file-summary">
         <p className="meta">
           {size(file.size)}, added {dateTime(file.created_at)}
@@ -320,7 +377,7 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
       </div>
       <div className="file-options">
         <ShareSection file={file} />
-        <EditSection file={file} onSaved={onClose} />
+        <EditSection file={file} onSaved={onSaved} />
       </div>
       <section>
         <button className="danger" disabled={remove.busy} onClick={trash}>
@@ -329,7 +386,7 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
         <p className="hint">Any links stop working. You can restore the file for 30 days.</p>
         <ErrorText>{remove.error}</ErrorText>
       </section>
-    </Dialog>
+    </>
   )
 }
 
@@ -443,7 +500,7 @@ function FolderInput(props: { value: string; onChange: (value: string) => void }
   )
 }
 
-function EditSection({ file, onSaved }: { file: StoredFile; onSaved: () => void }) {
+function EditSection({ file, onSaved }: { file: StoredFile; onSaved?: () => void }) {
   const queryClient = useQueryClient()
   const [name, setName] = useState(file.name)
   const [folder, setFolder] = useState(file.folder)
@@ -457,7 +514,7 @@ function EditSection({ file, onSaved }: { file: StoredFile; onSaved: () => void 
       await api('PATCH', `/api/files/${file.id}`, { name, folder, note })
       await queryClient.invalidateQueries()
     })
-    if (done) onSaved()
+    if (done) onSaved?.()
   }
 
   return (
