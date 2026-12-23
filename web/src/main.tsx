@@ -19,7 +19,7 @@ import {
 } from 'react-router-dom'
 import { ApiError } from './api.ts'
 import { ErrorText, ToastProvider, UploadPanel } from './components.tsx'
-import { FilesPage } from './files.tsx'
+import { FilePage, FilesPage } from './files.tsx'
 import { HistoryPage, RequestPage } from './requests.tsx'
 import { EnrolPage, LinksPage, LoginPage, SettingsPage, TrashPage } from './pages.tsx'
 import { sessionQuery } from './session.ts'
@@ -109,6 +109,7 @@ function App() {
       <main className="page">
         <Routes>
           <Route path="/" element={<FilesPage />} />
+          <Route path="/files/:id" element={<FilePage />} />
           <Route path="/links" element={<LinksPage />} />
           <Route path="/links/history" element={<HistoryPage />} />
           <Route path="/requests/:id" element={<RequestPage />} />

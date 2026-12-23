@@ -92,6 +92,9 @@ replace. Replacing moves the old file to the trash.
 The app checks the session, then redirects to a presigned URL that lasts a few
 minutes and sets the original file name.
 
+Each file also has a page at `/files/<id>`, which previews images. Its address
+survives renaming and moving the file, and asks for a login first if needed.
+
 ### Search
 
 A file matches if its name, folder and note contain every word, or if its name
@@ -151,7 +154,8 @@ An agent is a program, such as an assistant, that adds files and asks for them
 to be shared. It has a token instead of a passkey. The token works only under
 `/api/agent/`, where it can:
 
-- Upload files to a folder named after the agent, without replacing any.
+- Upload files to a folder named after the agent, without replacing any. It gets
+  back the address of the file's page, which needs a login to open.
 - Ask to share a file it uploaded, with a lifetime and a reason.
 - Check its own requests, including the public link once approved.
 - Withdraw its own requests, which revokes the link if there is one.

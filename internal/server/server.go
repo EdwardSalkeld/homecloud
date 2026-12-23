@@ -62,6 +62,7 @@ func New(cfg config.Config, db *pgxpool.Pool, auth *auth.Auth, library *library.
 	private("POST /api/folders/delete", s.deleteFolder)
 	private("POST /api/uploads", s.startUpload)
 	private("POST /api/uploads/{id}/finish", s.finishUpload)
+	private("GET /api/files/{id}", s.file)
 	private("GET /api/files/{id}/download", s.download)
 	private("PATCH /api/files/{id}", s.updateFile)
 	private("DELETE /api/files/{id}", s.deleteFile)
@@ -101,7 +102,7 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		"default-src 'none'",
 		"script-src 'self'",
 		"style-src 'self'",
-		"img-src 'self'",
+		"img-src 'self' " + s.cfg.S3.Endpoint,
 		"font-src 'self'",
 		"manifest-src 'self'",
 		"connect-src 'self' " + s.cfg.S3.Endpoint,

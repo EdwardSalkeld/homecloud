@@ -280,6 +280,18 @@ func (l *Library) publish(ctx context.Context, id string) error {
 	})
 }
 
+// File finds one file, which may be in the trash.
+func (l *Library) File(ctx context.Context, id string) (File, error) {
+	files, err := l.files(ctx, `WHERE f.id = $1 AND f.status = 'ready'`, id)
+	if err != nil {
+		return File{}, notFound(err)
+	}
+	if len(files) == 0 {
+		return File{}, ErrNotFound
+	}
+	return files[0], nil
+}
+
 func (l *Library) DownloadURL(ctx context.Context, id string) (string, error) {
 	var name string
 	err := l.db.QueryRow(ctx, `SELECT f.name FROM files f WHERE f.id = $1 AND f.status = 'ready'`, id).Scan(&name)

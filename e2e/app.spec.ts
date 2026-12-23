@@ -201,6 +201,49 @@ test('delete, undo, restore and delete for good', async ({ page }) => {
   await expect(page.getByText('The trash is empty')).toBeVisible()
 })
 
+test('open a file from the link an agent gives', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${homecloud('create-agent', 'Grapher').trim()}` }
+  const picture = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const started = await request.post('/api/agent/uploads', {
+    headers,
+    data: { name: 'graph.png', size: picture.length, content_type: 'image/png' },
+  })
+  const upload = await started.json()
+  await request.put(upload.url, {
+    headers: { 'Content-Type': upload.content_type, 'If-None-Match': '*' },
+    data: picture,
+  })
+  const finished = await request.post(`/api/agent/uploads/${upload.id}/finish`, { headers })
+  const { url } = await finished.json()
+
+  await enrol(page)
+  await page.context().clearCookies()
+  await page.goto(url)
+  await page.getByRole('button', { name: 'Log in with a passkey' }).click()
+  await expect(page.getByRole('heading', { name: 'graph.png' })).toBeVisible()
+  const preview = page.getByRole('img', { name: 'graph.png' })
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
+
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('link', { name: 'Download' }).click()
+  expect((await downloading).suggestedFilename()).toBe('graph.png')
+
+  await page.getByRole('button', { name: 'Create link' }).click()
+  await expect(page.getByLabel('Link to graph.png')).toBeVisible()
+
+  await page.getByLabel('Name').fill('December.png')
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('heading', { name: 'December.png' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Move to trash' }).click()
+  await expect(page.getByText('Moved December.png to the trash')).toBeVisible()
+  await page.goto(url)
+  await expect(page.getByText('This file is in the trash.')).toBeVisible()
+})
+
 test('approve a file an agent asks to share', async ({ page, request }) => {
   const token = homecloud('create-agent', 'Billy').trim()
   const headers = { Authorization: `Bearer ${token}` }
