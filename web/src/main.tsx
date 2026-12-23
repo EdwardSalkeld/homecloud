@@ -5,7 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from '@tanstack/react-query'
-import { Files, Link2, Search, Settings, Trash2 } from 'lucide-react'
+import { ClipboardList, Files, Link2, Search, Settings, Trash2 } from 'lucide-react'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -22,6 +22,7 @@ import { ErrorText, ToastProvider, UploadPanel } from './components.tsx'
 import { FilePage, FilesPage } from './files.tsx'
 import { HistoryPage, RequestPage } from './requests.tsx'
 import { EnrolPage, LinksPage, LoginPage, SettingsPage, TrashPage } from './pages.tsx'
+import { PastesPage } from './pastes.tsx'
 import { sessionQuery } from './session.ts'
 import './style.css'
 import { UploadsProvider } from './uploads.tsx'
@@ -44,6 +45,7 @@ const queryClient = new QueryClient({
 
 const NAVIGATION = [
   { to: '/', label: 'Files', icon: Files },
+  { to: '/pastes', label: 'Pastes', icon: ClipboardList },
   { to: '/links', label: 'Links', icon: Link2 },
   { to: '/trash', label: 'Trash', icon: Trash2 },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -110,6 +112,7 @@ function App() {
         <Routes>
           <Route path="/" element={<FilesPage />} />
           <Route path="/files/:id" element={<FilePage />} />
+          <Route path="/pastes" element={<PastesPage />} />
           <Route path="/links" element={<LinksPage />} />
           <Route path="/links/history" element={<HistoryPage />} />
           <Route path="/requests/:id" element={<RequestPage />} />

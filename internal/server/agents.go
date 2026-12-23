@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -81,6 +82,16 @@ func (s *Server) requestShare(w http.ResponseWriter, r *http.Request, agent auth
 		request, err := s.library.RequestShare(r.Context(), agent.ID, r.PathValue("id"), body.Seconds.duration(), body.Reason)
 		s.result(w, r, s.forAgentEyes(request), err)
 	}
+}
+
+func (s *Server) readPaste(w http.ResponseWriter, r *http.Request, _ auth.Agent) {
+	text, err := s.library.Paste(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, text)
 }
 
 func (s *Server) agentRequests(w http.ResponseWriter, r *http.Request, agent auth.Agent) {

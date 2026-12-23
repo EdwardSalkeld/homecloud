@@ -64,6 +64,11 @@ func (s *Server) file(w http.ResponseWriter, r *http.Request) {
 	s.result(w, r, file, err)
 }
 
+func (s *Server) fileText(w http.ResponseWriter, r *http.Request) {
+	text, err := s.library.Text(r.Context(), r.PathValue("id"))
+	s.result(w, r, map[string]string{"text": text}, err)
+}
+
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	url, err := s.library.DownloadURL(r.Context(), r.PathValue("id"))
 	if err != nil {

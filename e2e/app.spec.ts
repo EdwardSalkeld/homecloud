@@ -244,6 +244,44 @@ test('open a file from the link an agent gives', async ({ page, request }) => {
   await expect(page.getByText('This file is in the trash.')).toBeVisible()
 })
 
+test('paste text and give an agent the link', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${homecloud('create-agent', 'Reader').trim()}` }
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await enrol(page)
+  await page.getByRole('link', { name: 'Pastes' }).click()
+  await expect(page.getByText('No pastes yet')).toBeVisible()
+  const save = async (text: string) => {
+    await page.getByLabel('Text to save').fill(text)
+    await page.getByRole('button', { name: 'Save paste' }).click()
+    await expect(page.getByLabel('Text to save')).toHaveValue('')
+  }
+  const text = 'Plan for <b>tomorrow</b>\n\n  - café'
+  await save(text)
+  await save('Something newer')
+  await expect(page.getByRole('main').getByRole('listitem').first()).toContainText(
+    'Something newer.txt',
+  )
+
+  const paste = row(page, 'Plan for')
+  await paste.getByRole('button', { name: 'Copy link' }).click()
+  await expect(paste.getByRole('button', { name: 'Copied' })).toBeVisible()
+  const link = await page.evaluate(() => navigator.clipboard.readText())
+  const id = link.split('/').at(-1)
+  const read = await request.get(`/api/agent/pastes/${id}`, { headers })
+  expect(read.headers()['content-type']).toBe('text/plain; charset=utf-8')
+  expect(await read.text()).toBe(text)
+
+  await page.goto(link)
+  await expect(page.locator('pre')).toHaveText(text, { useInnerText: true })
+  await page.getByRole('button', { name: 'Copy text' }).click()
+  await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text)
+
+  await page.getByRole('button', { name: 'Move to trash' }).click()
+  await expect(page.getByText(/^Moved Plan for/)).toBeVisible()
+  expect((await request.get(`/api/agent/pastes/${id}`, { headers })).status()).toBe(404)
+})
+
 test('approve a file an agent asks to share', async ({ page, request }) => {
   const token = homecloud('create-agent', 'Billy').trim()
   const headers = { Authorization: `Bearer ${token}` }

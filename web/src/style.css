@@ -616,6 +616,29 @@ dialog::backdrop {
 .file-page h1 {
   overflow-wrap: anywhere;
 }
+.paste-form {
+  margin-bottom: 32px;
+}
+.text-preview {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.text-preview pre {
+  width: 100%;
+  max-height: 65dvh;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  font:
+    0.9rem/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
 .preview {
   display: block;
   max-width: 100%;

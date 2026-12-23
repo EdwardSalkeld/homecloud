@@ -37,6 +37,13 @@ export function duration(seconds: number): string {
   return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
 
+/** A file name for pasted text, from its first line. */
+export function pasteName(text: string): string {
+  const line = text.trimStart().split(/[\r\n]/, 1)[0]!
+  const clean = line.replace(/[\p{Cc}/\s]+/gu, ' ').trim()
+  return `${[...clean].slice(0, 60).join('').trim() || 'Paste'}.txt`
+}
+
 const TRASH_DAYS = 30
 
 export function trashExpiry(deletedAt: string): string {

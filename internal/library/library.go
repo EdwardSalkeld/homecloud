@@ -73,6 +73,7 @@ type Store interface {
 	UploadURL(ctx context.Context, id, contentType string, size int64) (string, error)
 	DownloadURL(ctx context.Context, id, name string) (string, error)
 	FileSize(ctx context.Context, id string) (int64, error)
+	Read(ctx context.Context, id string) ([]byte, error)
 	DeleteFile(ctx context.Context, id string) error
 	Share(ctx context.Context, id, token, name, contentType string, expires *time.Time) error
 	Unshare(ctx context.Context, token string, expires *time.Time) error
