@@ -2,6 +2,7 @@ package library_test
 
 import (
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/EdwardSalkeld/homecloud/internal/library"
@@ -26,6 +27,34 @@ func TestText(t *testing.T) {
 	_, err = f.db.Exec(t.Context(), `UPDATE files SET size = 1000001 WHERE id = $1`, long)
 	f.must(err)
 	refused("a long file", long)
+}
+
+func TestAgentPastes(t *testing.T) {
+	f := setup(t)
+	mine := f.upload(library.PastesFolder, "a.txt", "mine", "")
+	billy := f.agent("Billy")
+	upload, err := f.StartAgentPaste(t.Context(), billy, "a.txt", 5)
+	f.must(err)
+	status, err := put(upload.URL, upload.ContentType, "hello")
+	f.must(err)
+	if status != http.StatusOK || upload.ContentType != "text/plain" {
+		t.Fatalf("upload of %s gave %d", upload.ContentType, status)
+	}
+	paste, err := f.FinishAgentUpload(t.Context(), billy, upload.ID)
+	f.must(err)
+	if paste.Agent == nil || *paste.Agent != "Billy" || mine.Agent != nil {
+		t.Errorf("added by %v and %v", paste.Agent, mine.Agent)
+	}
+	if got := f.names(library.PastesFolder); got != "a (2).txt a.txt" && got != "a.txt a (2).txt" {
+		t.Errorf("folder holds %q", got)
+	}
+	if text, err := f.Paste(t.Context(), paste.ID); err != nil || text != "hello" {
+		t.Errorf("got %q, %v", text, err)
+	}
+	var invalid library.InvalidError
+	if _, err := f.StartAgentPaste(t.Context(), billy, "b.txt", 1_000_001); !errors.As(err, &invalid) {
+		t.Errorf("a long paste gave %v", err)
+	}
 }
 
 func TestAgentsReadOnlyPastes(t *testing.T) {

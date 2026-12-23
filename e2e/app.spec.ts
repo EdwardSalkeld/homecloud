@@ -244,7 +244,7 @@ test('open a file from the link an agent gives', async ({ page, request }) => {
   await expect(page.getByText('This file is in the trash.')).toBeVisible()
 })
 
-test('paste text and give an agent the link', async ({ page, request }) => {
+test('swap pastes with an agent', async ({ page, request }) => {
   const headers = { Authorization: `Bearer ${homecloud('create-agent', 'Reader').trim()}` }
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await enrol(page)
@@ -277,6 +277,24 @@ test('paste text and give an agent the link', async ({ page, request }) => {
   await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(text)
 
+  const reply = 'Looks good'
+  const started = await request.post('/api/agent/pastes', {
+    headers,
+    data: { name: 'Reply.txt', size: reply.length },
+  })
+  const upload = await started.json()
+  await request.put(upload.url, {
+    headers: { 'Content-Type': upload.content_type, 'If-None-Match': '*' },
+    data: Buffer.from(reply),
+  })
+  const finished = await request.post(`/api/agent/uploads/${upload.id}/finish`, { headers })
+  await page.goto('/pastes')
+  await expect(row(page, 'Reply.txt')).toContainText('Reader')
+  await page.goto((await finished.json()).url)
+  await expect(page.locator('pre')).toHaveText(reply)
+  await expect(page.getByText('added by Reader')).toBeVisible()
+
+  await page.goto(link)
   await page.getByRole('button', { name: 'Move to trash' }).click()
   await expect(page.getByText(/^Moved Plan for/)).toBeVisible()
   expect((await request.get(`/api/agent/pastes/${id}`, { headers })).status()).toBe(404)

@@ -129,8 +129,9 @@ the Worker:
 3. Returns 410 if the expiry has passed.
 4. Streams the file, with support for range requests.
 
-Responses are sent as downloads, with `nosniff` and without shared caching, so
-an uploaded HTML page cannot run on the domain.
+Plain text opens on screen. Everything else is sent as a download, so an
+uploaded HTML page cannot run on the domain. Responses also carry `nosniff` and
+are not cached by anything shared.
 
 ### Expiry
 
@@ -164,6 +165,7 @@ to be shared. It has a token instead of a passkey. The token works only under
 
 - Upload files to a folder named after the agent, without replacing any. It gets
   back the address of the file's page, which needs a login to open.
+- Add a paste. The app shows which agent added it.
 - Read a paste, if it has been given the link. It cannot list them.
 - Ask to share a file it uploaded, with a lifetime and a reason.
 - Check its own requests, including the public link once approved.

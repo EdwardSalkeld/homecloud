@@ -51,6 +51,8 @@ type File struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	DeletedAt   *time.Time `json:"deleted_at"`
 	Links       int        `json:"links"`
+	// Agent is who added it, or nil for the user.
+	Agent *string `json:"agent"`
 }
 
 type Folder struct {
@@ -90,7 +92,8 @@ func New(db *pgxpool.Pool, store Store, maxBytes int64) *Library {
 }
 
 const fileColumns = `f.id::text, f.folder, f.name, f.size, f.content_type, f.note, f.created_at, f.deleted_at,
-	(SELECT count(*) FROM shares s WHERE s.file_id = f.id AND (s.expires_at IS NULL OR s.expires_at > now()))::int`
+	(SELECT count(*) FROM shares s WHERE s.file_id = f.id AND (s.expires_at IS NULL OR s.expires_at > now()))::int,
+	(SELECT a.label FROM agents a WHERE a.id = f.agent_id)`
 
 const live = `f.status = 'ready' AND f.deleted_at IS NULL`
 

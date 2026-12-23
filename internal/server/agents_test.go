@@ -38,7 +38,7 @@ func TestAgentTokenOnlyWorksOnAgentRoutes(t *testing.T) {
 	}
 	for _, route := range []string{
 		"POST /api/agent/uploads", "POST /api/agent/uploads" + someID + "/finish",
-		"POST /api/agent/files" + someID + "/requests", "GET /api/agent/pastes" + someID,
+		"POST /api/agent/files" + someID + "/requests", "POST /api/agent/pastes", "GET /api/agent/pastes" + someID,
 		"GET /api/agent/requests", "GET /api/agent/requests" + someID, "DELETE /api/agent/requests" + someID,
 	} {
 		method, path, _ := strings.Cut(route, " ")

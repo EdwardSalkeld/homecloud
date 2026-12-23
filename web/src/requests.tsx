@@ -107,7 +107,7 @@ function Decision({ request }: { request: ShareRequest }) {
           ))}
         </select>
       </label>
-      <p className="hint">Anyone with the link will be able to download the file.</p>
+      <p className="hint">Anyone with the link will be able to open the file.</p>
       <div className="buttons">
         <button
           className="primary"

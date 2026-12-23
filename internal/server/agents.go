@@ -42,6 +42,18 @@ func (s *Server) startAgentUpload(w http.ResponseWriter, r *http.Request, agent 
 	}
 }
 
+// startAgentPaste is finished in the same way as an upload.
+func (s *Server) startAgentPaste(w http.ResponseWriter, r *http.Request, agent auth.Agent) {
+	var body struct {
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	}
+	if read(w, r, &body) {
+		upload, err := s.library.StartAgentPaste(r.Context(), agent.ID, body.Name, body.Size)
+		s.result(w, r, upload, err)
+	}
+}
+
 // finishAgentUpload leaves out the details the user may have added since.
 func (s *Server) finishAgentUpload(w http.ResponseWriter, r *http.Request, agent auth.Agent) {
 	file, err := s.library.FinishAgentUpload(r.Context(), agent.ID, r.PathValue("id"))

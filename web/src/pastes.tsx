@@ -87,6 +87,7 @@ function PasteRow({ file }: { file: StoredFile }) {
         <span className="row-text">
           <span className="row-name">{file.name}</span>
           <small>
+            {file.agent && `${file.agent} · `}
             {dateTime(file.created_at)} · {size(file.size)}
           </small>
         </span>

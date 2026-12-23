@@ -400,7 +400,8 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
       <Preview file={file} />
       <div className="file-summary">
         <p className="meta">
-          {size(file.size)}, added {dateTime(file.created_at)}
+          {size(file.size)}, added {file.agent && `by ${file.agent} `}
+          {dateTime(file.created_at)}
         </p>
         <span className="buttons">
           <CopyButton text={fileLink(file)} label="Copy private link" />

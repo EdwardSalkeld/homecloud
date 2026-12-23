@@ -86,6 +86,7 @@ func New(cfg config.Config, db *pgxpool.Pool, auth *auth.Auth, library *library.
 	agent("POST /api/agent/uploads", s.startAgentUpload)
 	agent("POST /api/agent/uploads/{id}/finish", s.finishAgentUpload)
 	agent("POST /api/agent/files/{id}/requests", s.requestShare)
+	agent("POST /api/agent/pastes", s.startAgentPaste)
 	agent("GET /api/agent/pastes/{id}", s.readPaste)
 	agent("GET /api/agent/requests", s.agentRequests)
 	agent("GET /api/agent/requests/{id}", s.agentRequest)
