@@ -36,7 +36,7 @@ flowchart LR
 ```
 
 The app handles metadata and permissions. File contents go directly between the
-browser and Cloudflare R2, so they never pass through the app's host.
+browser and Cloudflare R2. The exception is text shown on screen.
 
 | Part | Technology | Runs on |
 | --- | --- | --- |
@@ -92,8 +92,16 @@ replace. Replacing moves the old file to the trash.
 The app checks the session, then redirects to a presigned URL that lasts a few
 minutes and sets the original file name.
 
-Each file also has a page at `/files/<id>`, which previews images. Its address
+Each file also has a page at `/files/<id>`, which shows images and text. Its address
 survives renaming and moving the file, and asks for a login first if needed.
+
+### Pastes
+
+Text pasted into the app is saved as an ordinary text file in the folder
+`Pastes`, named after its first line. The Pastes page shows the latest ones.
+
+Text on a file's page comes through the app, not straight from R2, so it is
+limited to 1 MB.
 
 ### Search
 
@@ -121,8 +129,9 @@ the Worker:
 3. Returns 410 if the expiry has passed.
 4. Streams the file, with support for range requests.
 
-Responses are sent as downloads, with `nosniff` and without shared caching, so
-an uploaded HTML page cannot run on the domain.
+Plain text opens on screen. Everything else is sent as a download, so an
+uploaded HTML page cannot run on the domain. Responses also carry `nosniff` and
+are not cached by anything shared.
 
 ### Expiry
 
@@ -156,11 +165,17 @@ to be shared. It has a token instead of a passkey. The token works only under
 
 - Upload files to a folder named after the agent, without replacing any. It gets
   back the address of the file's page, which needs a login to open.
+- Add a paste. The app shows which agent added it.
+- Read a paste, if it has been given the link. It cannot list them.
 - Ask to share a file it uploaded, with a lifetime and a reason.
 - Check its own requests, including the public link once approved.
 - Withdraw its own requests, which revokes the link if there is one.
 
-It cannot list, read, change or delete files, and it cannot create a link.
+It cannot list, change or delete files, read any but pastes, or create a link.
+
+Every agent can read any paste whose link it has. The random ID in the link is
+what grants access, so giving an agent the link is the permission. Moving a
+paste out of the folder, or deleting it, ends that.
 
 ```mermaid
 sequenceDiagram

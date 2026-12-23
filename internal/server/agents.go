@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,6 +38,18 @@ func (s *Server) startAgentUpload(w http.ResponseWriter, r *http.Request, agent 
 	var request library.NewUpload
 	if read(w, r, &request) {
 		upload, err := s.library.StartAgentUpload(r.Context(), agent.ID, agent.Label, request)
+		s.result(w, r, upload, err)
+	}
+}
+
+// startAgentPaste is finished in the same way as an upload.
+func (s *Server) startAgentPaste(w http.ResponseWriter, r *http.Request, agent auth.Agent) {
+	var body struct {
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	}
+	if read(w, r, &body) {
+		upload, err := s.library.StartAgentPaste(r.Context(), agent.ID, body.Name, body.Size)
 		s.result(w, r, upload, err)
 	}
 }
@@ -81,6 +94,16 @@ func (s *Server) requestShare(w http.ResponseWriter, r *http.Request, agent auth
 		request, err := s.library.RequestShare(r.Context(), agent.ID, r.PathValue("id"), body.Seconds.duration(), body.Reason)
 		s.result(w, r, s.forAgentEyes(request), err)
 	}
+}
+
+func (s *Server) readPaste(w http.ResponseWriter, r *http.Request, _ auth.Agent) {
+	text, err := s.library.Paste(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	_, _ = io.WriteString(w, text)
 }
 
 func (s *Server) agentRequests(w http.ResponseWriter, r *http.Request, agent auth.Agent) {

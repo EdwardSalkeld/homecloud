@@ -51,6 +51,8 @@ type File struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	DeletedAt   *time.Time `json:"deleted_at"`
 	Links       int        `json:"links"`
+	// Agent is who added it, or nil for the user.
+	Agent *string `json:"agent"`
 }
 
 type Folder struct {
@@ -73,6 +75,7 @@ type Store interface {
 	UploadURL(ctx context.Context, id, contentType string, size int64) (string, error)
 	DownloadURL(ctx context.Context, id, name string) (string, error)
 	FileSize(ctx context.Context, id string) (int64, error)
+	Read(ctx context.Context, id string) ([]byte, error)
 	DeleteFile(ctx context.Context, id string) error
 	Share(ctx context.Context, id, token, name, contentType string, expires *time.Time) error
 	Unshare(ctx context.Context, token string, expires *time.Time) error
@@ -89,7 +92,8 @@ func New(db *pgxpool.Pool, store Store, maxBytes int64) *Library {
 }
 
 const fileColumns = `f.id::text, f.folder, f.name, f.size, f.content_type, f.note, f.created_at, f.deleted_at,
-	(SELECT count(*) FROM shares s WHERE s.file_id = f.id AND (s.expires_at IS NULL OR s.expires_at > now()))::int`
+	(SELECT count(*) FROM shares s WHERE s.file_id = f.id AND (s.expires_at IS NULL OR s.expires_at > now()))::int,
+	(SELECT a.label FROM agents a WHERE a.id = f.agent_id)`
 
 const live = `f.status = 'ready' AND f.deleted_at IS NULL`
 

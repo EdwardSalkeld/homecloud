@@ -26,9 +26,12 @@ import { date, dateTime, size } from './format.ts'
 import { useShareOrigin } from './session.ts'
 import { useUploads } from './uploads.tsx'
 
-type Listing = { folders: Folder[]; files: StoredFile[] }
+export type Listing = { folders: Folder[]; files: StoredFile[] }
 
-const folderLink = (path: string) => (path ? `/?folder=${encodeURIComponent(path)}` : '/')
+/** Needs a login to open, unlike a public link. */
+export const fileLink = (file: StoredFile) => `${window.location.origin}/files/${file.id}`
+
+export const folderLink = (path: string) => (path ? `/?folder=${encodeURIComponent(path)}` : '/')
 
 export function FilesPage() {
   const [params] = useSearchParams()
@@ -327,10 +330,38 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
   )
 }
 
+const MAX_TEXT_BYTES = 1_000_000
+
 function Preview({ file }: { file: StoredFile }) {
+  if (file.content_type.startsWith('image/')) return <ImagePreview file={file} />
+  const text = file.content_type.startsWith('text/') || file.content_type === 'application/json'
+  if (text && file.size > 0 && file.size <= MAX_TEXT_BYTES) return <TextPreview file={file} />
+  return null
+}
+
+function TextPreview({ file }: { file: StoredFile }) {
+  const contents = useQuery({
+    queryKey: ['text', file.id],
+    queryFn: () => api<{ text: string }>('GET', `/api/files/${file.id}/text`),
+    // Stored contents never change.
+    staleTime: Infinity,
+  })
+  if (contents.isPending) return null
+  if (contents.isError) return <p className="hint">{contents.error.message}</p>
+  return (
+    <div className="text-preview">
+      <pre tabIndex={0} aria-label={`Contents of ${file.name}`}>
+        {contents.data.text}
+      </pre>
+      <CopyButton text={contents.data.text} label="Copy text" />
+    </div>
+  )
+}
+
+function ImagePreview({ file }: { file: StoredFile }) {
   const [failed, setFailed] = useState(false)
   // Browsers can't show every type of image.
-  if (failed || !file.content_type.startsWith('image/')) return null
+  if (failed) return null
   return (
     <img
       className="preview"
@@ -369,11 +400,15 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
       <Preview file={file} />
       <div className="file-summary">
         <p className="meta">
-          {size(file.size)}, added {dateTime(file.created_at)}
+          {size(file.size)}, added {file.agent && `by ${file.agent} `}
+          {dateTime(file.created_at)}
         </p>
-        <a className="button primary" href={`/api/files/${file.id}/download`}>
-          <Download /> Download
-        </a>
+        <span className="buttons">
+          <CopyButton text={fileLink(file)} label="Copy private link" />
+          <a className="button primary" href={`/api/files/${file.id}/download`}>
+            <Download /> Download
+          </a>
+        </span>
       </div>
       <div className="file-options">
         <ShareSection file={file} />

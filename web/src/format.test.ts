@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { duration, device, size, trashExpiry } from './format.ts'
+import { duration, device, pasteName, size, trashExpiry } from './format.ts'
 
 test('sizes', () => {
   expect(size(0)).toBe('0 B')
@@ -27,6 +27,13 @@ test('devices', () => {
     ),
   ).toBe('Chrome on Mac')
   expect(device('curl/8')).toBe('Unknown device')
+})
+
+test('paste names', () => {
+  expect(pasteName('\n  Shopping list\nmilk')).toBe('Shopping list.txt')
+  expect(pasteName('https://example.test/a\tb')).toBe('https: example.test a b.txt')
+  expect(pasteName('/')).toBe('Paste.txt')
+  expect(pasteName('😀'.repeat(80))).toBe(`${'😀'.repeat(60)}.txt`)
 })
 
 test('durations', () => {

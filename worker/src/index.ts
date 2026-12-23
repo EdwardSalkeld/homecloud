@@ -28,8 +28,7 @@ export default {
     const headers = new Headers({
       ...COMMON_HEADERS,
       'Accept-Ranges': 'bytes',
-      'Content-Type': file.httpMetadata?.contentType ?? 'application/octet-stream',
-      'Content-Disposition': disposition(file),
+      ...presentation(file),
       ETag: file.httpEtag,
     })
     // A copy never changes, so a resumed download needs no If-Range check.
@@ -66,10 +65,20 @@ function lifetime(file: R2Object): 'current' | 'expired' | 'invalid' {
   return Date.now() < Number(expiry) * 1000 ? 'current' : 'expired'
 }
 
-/** Always a download, so a shared page cannot run on this domain. */
-function disposition(file: R2Object): string {
-  const stored = file.httpMetadata?.contentDisposition
-  return stored?.startsWith('attachment') ? stored : 'attachment'
+/**
+ * Plain text opens on screen. Anything else is a download, so a shared page
+ * cannot run on this domain.
+ */
+function presentation(file: R2Object): Record<string, string> {
+  const { contentType = 'application/octet-stream', contentDisposition: stored } =
+    file.httpMetadata ?? {}
+  const download = stored?.startsWith('attachment') ? stored : 'attachment'
+  return contentType === 'text/plain'
+    ? {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': download.replace('attachment', 'inline'),
+      }
+    : { 'Content-Type': contentType, 'Content-Disposition': download }
 }
 
 const missing = () => text(404, "This link doesn't exist or has been withdrawn.")

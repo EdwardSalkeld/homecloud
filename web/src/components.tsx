@@ -108,7 +108,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   )
 }
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [copied, setCopied] = useState(false)
   const toast = useToast()
   const copy = async () => {
@@ -117,13 +117,13 @@ export function CopyButton({ text }: { text: string }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      toast({ text: "Couldn't copy. Select the link and copy it yourself." })
+      toast({ text: "Couldn't copy. Select it and copy it yourself." })
     }
   }
   return (
     <button onClick={copy}>
       {copied ? <Check /> : <Copy />}
-      {copied ? 'Copied' : 'Copy'}
+      {copied ? 'Copied' : label}
     </button>
   )
 }

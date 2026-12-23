@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -107,6 +108,23 @@ func (s *Storage) FileSize(ctx context.Context, id string) (int64, error) {
 		return 0, fmt.Errorf("check stored file: %w", withoutURL(err))
 	}
 	return aws.ToInt64(head.ContentLength), nil
+}
+
+// Read holds the whole file in memory, so check its size first.
+func (s *Storage) Read(ctx context.Context, id string) ([]byte, error) {
+	object, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.files), Key: aws.String(id)})
+	if err != nil {
+		if isNotFound(err) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("read stored file: %w", withoutURL(err))
+	}
+	defer object.Body.Close()
+	contents, err := io.ReadAll(object.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read stored file: %w", err)
+	}
+	return contents, nil
 }
 
 func (s *Storage) DeleteFile(ctx context.Context, id string) error {

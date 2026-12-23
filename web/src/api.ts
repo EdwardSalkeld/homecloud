@@ -8,6 +8,7 @@ export type StoredFile = {
   created_at: string
   deleted_at: string | null
   links: number
+  agent: string | null
 }
 export type Folder = { name: string; path: string; files: number; size: number }
 export type Share = {

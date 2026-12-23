@@ -58,6 +58,23 @@ function send(url: string, contentType: string, file: File, onProgress: (sent: n
   })
 }
 
+export async function store(
+  file: File,
+  folder: string,
+  onConflict: OnConflict,
+  onProgress: (sent: number) => void = () => {},
+) {
+  const upload = await api<Upload>('POST', '/api/uploads', {
+    folder,
+    name: file.name,
+    size: file.size,
+    content_type: file.type,
+    on_conflict: onConflict,
+  })
+  await send(upload.url, upload.content_type, file, onProgress)
+  await api('POST', `/api/uploads/${upload.id}/finish`)
+}
+
 export function UploadsProvider({ maxBytes, children }: { maxBytes: number; children: ReactNode }) {
   const [items, setItems] = useState<Item[]>([])
   const started = useRef(new Set<number>())
@@ -72,15 +89,7 @@ export function UploadsProvider({ maxBytes, children }: { maxBytes: number; chil
     async (item: Item) => {
       const { key, file, folder, onConflict } = item
       try {
-        const upload = await api<Upload>('POST', '/api/uploads', {
-          folder,
-          name: file.name,
-          size: file.size,
-          content_type: file.type,
-          on_conflict: onConflict,
-        })
-        await send(upload.url, upload.content_type, file, (sent) => change(key, { progress: sent }))
-        await api('POST', `/api/uploads/${upload.id}/finish`)
+        await store(file, folder, onConflict, (sent) => change(key, { progress: sent }))
         change(key, { state: 'done' })
         await queryClient.invalidateQueries()
       } catch (error) {
