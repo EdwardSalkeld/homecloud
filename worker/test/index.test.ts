@@ -6,9 +6,14 @@ const soon = () => String(Math.floor(Date.now() / 1000) + 60)
 
 beforeEach(() => env.SHARED.delete([`temp/${TOKEN}`, `keep/${TOKEN}`]))
 
-const put = (key: string, expiry: string | undefined, disposition = 'attachment; filename=a.txt') =>
+const put = (
+  key: string,
+  expiry: string | undefined,
+  disposition = 'attachment; filename=a.txt',
+  contentType = 'text/html',
+) =>
   env.SHARED.put(key, 'hello world', {
-    httpMetadata: { contentType: 'text/html', contentDisposition: disposition },
+    httpMetadata: { contentType, contentDisposition: disposition },
     customMetadata: expiry === undefined ? {} : { 'expires-at': expiry },
   })
 
@@ -27,9 +32,23 @@ test('serves a current link as a download', async () => {
   expect(response.headers.get('Content-Security-Policy')).toContain('sandbox')
 })
 
-test('never serves a file inline', async () => {
-  await put(`temp/${TOKEN}`, soon(), 'inline')
-  expect((await get(`/${TOKEN}`)).headers.get('Content-Disposition')).toBe('attachment')
+test.each(['text/html', 'image/svg+xml', 'text/xml', 'text/plainer', 'application/pdf'])(
+  'never serves %s inline',
+  async (type) => {
+    await put(`temp/${TOKEN}`, soon(), 'inline', type)
+    const { headers } = await get(`/${TOKEN}`)
+    expect(headers.get('Content-Disposition')).toBe('attachment')
+    expect(headers.get('Content-Type')).toBe(type)
+  },
+)
+
+test('shows plain text on screen', async () => {
+  await put(`temp/${TOKEN}`, soon(), 'attachment; filename=a.txt', 'text/plain')
+  const { headers } = await get(`/${TOKEN}`)
+  expect(headers.get('Content-Disposition')).toBe('inline; filename=a.txt')
+  expect(headers.get('Content-Type')).toBe('text/plain; charset=utf-8')
+  expect(headers.get('X-Content-Type-Options')).toBe('nosniff')
+  expect(headers.get('Content-Security-Policy')).toContain('sandbox')
 })
 
 test('refuses an expired link', async () => {
