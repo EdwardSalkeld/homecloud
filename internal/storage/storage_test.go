@@ -16,7 +16,7 @@ func TestConnectionErrorsHideLinkTokens(t *testing.T) {
 	expires := time.Now().Add(time.Hour)
 	for name, err := range map[string]error{
 		"revoke": store.Unshare(t.Context(), "SECRETTOKEN", &expires),
-		"share":  store.Share(t.Context(), "file", "SECRETTOKEN", "a.txt", "text/plain", &expires),
+		"share":  store.Share(t.Context(), "file", "SECRETTOKEN", "a.txt", "", "text/plain", &expires),
 	} {
 		if err == nil || strings.Contains(err.Error(), "SECRETTOKEN") || !strings.Contains(err.Error(), "refused") {
 			t.Errorf("%s: %v", name, err)

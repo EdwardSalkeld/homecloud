@@ -15,6 +15,7 @@ const (
 	maxNameBytes   = 255
 	maxFolderBytes = 1024
 	maxNoteBytes   = 4000
+	maxTitleLength = 100
 )
 
 // cleanName checks a file name and puts it in the form most systems type, since
@@ -63,6 +64,18 @@ func cleanNote(note string) (string, error) {
 		return "", invalid("The note is too long.")
 	}
 	return note, nil
+}
+
+// cleanTitle puts the title on one line.
+func cleanTitle(title string) (string, error) {
+	title = strings.Join(strings.Fields(title), " ")
+	if !utf8.ValidString(title) || strings.ContainsFunc(title, unicode.IsControl) {
+		return "", invalid("The title contains characters that aren't allowed.")
+	}
+	if utf8.RuneCountInString(title) > maxTitleLength {
+		return "", invalid("The title is too long. It can have up to 100 characters.")
+	}
+	return title, nil
 }
 
 // cleanContentType falls back for a type the browser did not know or that

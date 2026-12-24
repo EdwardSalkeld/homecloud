@@ -1,5 +1,5 @@
 import card from './card.png'
-import { fileName, isPreviewer, preview } from './preview.ts'
+import { isPreviewer, preview, titleOf } from './preview.ts'
 import { parseRange } from './range.ts'
 
 // Below the link, /file is always the contents, even for a chat app. It lets a
@@ -62,10 +62,10 @@ export default {
 } satisfies ExportedHandler<Env>
 
 function describe(request: Request, file: R2Object, link: string, cardAddress: string): Response {
-  const { contentType = 'application/octet-stream', contentDisposition } = file.httpMetadata ?? {}
+  const { contentType = 'application/octet-stream' } = file.httpMetadata ?? {}
   const expiry = Number(file.customMetadata?.['expires-at'])
   const details = {
-    name: fileName(contentDisposition),
+    title: titleOf(file),
     contentType,
     size: file.size,
     expires: Number.isNaN(expiry) ? undefined : new Date(expiry * 1000),

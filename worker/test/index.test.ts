@@ -226,3 +226,17 @@ test('serves the preview card without a link', async () => {
   expect(response.headers.get('Content-Type')).toBe('image/png')
   expect((await response.arrayBuffer()).byteLength).toBeLessThan(600_000)
 })
+
+test.each([
+  ['Caf%C3%A9%20quiz', 'Café quiz'],
+  ['%3Cb%3E', '&lt;b&gt;'],
+  ['%E9', 'a.txt'],
+  ['', 'a.txt'],
+])('previews the title %j as %s', async (title, shown) => {
+  await env.SHARED.put(`temp/${TOKEN}`, 'hello', {
+    httpMetadata: { contentType: 'text/plain', contentDisposition: 'attachment; filename=a.txt' },
+    customMetadata: { 'expires-at': soon(), title },
+  })
+  const html = await (await ask(`/${TOKEN}`)).text()
+  expect(html).toContain(`<meta property="og:title" content="${shown}">`)
+})

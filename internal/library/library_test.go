@@ -206,7 +206,7 @@ func TestNameConflicts(t *testing.T) {
 		t.Errorf("kept both as %q", second.Name)
 	}
 
-	share, err := f.CreateShare(t.Context(), first.ID, time.Hour)
+	share, err := f.CreateShare(t.Context(), first.ID, time.Hour, "")
 	f.must(err)
 	replacement := f.upload("", "a.txt", "three", "replace")
 	if body, _ := f.contents(replacement.ID); body != "three" {
@@ -309,15 +309,21 @@ func TestShares(t *testing.T) {
 	f := setup(t)
 	file := f.upload("", "a.txt", "hello", "")
 	for _, lifetime := range []time.Duration{0, -time.Hour, 31 * 24 * time.Hour} {
-		_, err := f.CreateShare(t.Context(), file.ID, lifetime)
+		_, err := f.CreateShare(t.Context(), file.ID, lifetime, "")
 		f.expectInvalid(err)
 	}
-	share, err := f.CreateShare(t.Context(), file.ID, time.Hour)
+	_, err := f.CreateShare(t.Context(), file.ID, time.Hour, strings.Repeat("é", 101))
+	f.expectInvalid(err)
+	share, err := f.CreateShare(t.Context(), file.ID, time.Hour, "Café quiz")
 	f.must(err)
 	head, err := f.s3.HeadObject(t.Context(), &s3.HeadObjectInput{Bucket: aws.String(f.shared), Key: aws.String("temp/" + share.Token)})
 	f.must(err)
 	if head.Metadata[storage.ExpiryMetadata] == "" || !strings.HasPrefix(aws.ToString(head.ContentDisposition), "attachment") {
 		t.Errorf("copy has metadata %v and disposition %v", head.Metadata, aws.ToString(head.ContentDisposition))
+	}
+
+	if got := head.Metadata[storage.TitleMetadata]; got != "Caf%C3%A9%20quiz" {
+		t.Errorf("copy has title %q", got)
 	}
 
 	f.must(f.RevokeShare(t.Context(), share.Token))
@@ -330,13 +336,13 @@ func TestShares(t *testing.T) {
 func TestDeleteRevokesLinks(t *testing.T) {
 	f := setup(t)
 	file := f.upload("", "a.txt", "hello", "")
-	share, err := f.CreateShare(t.Context(), file.ID, time.Hour)
+	share, err := f.CreateShare(t.Context(), file.ID, time.Hour, "")
 	f.must(err)
 	f.must(f.Delete(t.Context(), file.ID))
 	if f.copyExists(share.Token) {
 		t.Error("the link still works")
 	}
-	_, err = f.CreateShare(t.Context(), file.ID, time.Hour)
+	_, err = f.CreateShare(t.Context(), file.ID, time.Hour, "")
 	f.expectError(err, library.ErrNotFound)
 	f.expectError(f.Delete(t.Context(), file.ID), library.ErrNotFound)
 }
@@ -351,7 +357,7 @@ func (brokenStore) DeleteFile(context.Context, string) error          { return e
 func TestStorageFailureKeepsRecords(t *testing.T) {
 	f := setup(t)
 	file := f.upload("", "a.txt", "hello", "")
-	share, err := f.CreateShare(t.Context(), file.ID, time.Hour)
+	share, err := f.CreateShare(t.Context(), file.ID, time.Hour, "")
 	f.must(err)
 
 	broken := library.New(f.db, brokenStore{f.store}, 1_000_000)
@@ -388,9 +394,9 @@ func TestTidy(t *testing.T) {
 	old := f.upload("", "old.txt", "hello", "")
 	f.must(f.Delete(t.Context(), recent.ID))
 	f.must(f.Delete(t.Context(), old.ID))
-	expired, err := f.CreateShare(t.Context(), kept.ID, time.Hour)
+	expired, err := f.CreateShare(t.Context(), kept.ID, time.Hour, "")
 	f.must(err)
-	current, err := f.CreateShare(t.Context(), kept.ID, time.Hour)
+	current, err := f.CreateShare(t.Context(), kept.ID, time.Hour, "")
 	f.must(err)
 	abandoned, err := f.StartUpload(t.Context(), library.NewUpload{Name: "x", Size: 1})
 	f.must(err)

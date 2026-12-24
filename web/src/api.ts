@@ -15,6 +15,7 @@ export type Share = {
   token: string
   file_id: string | null
   name: string
+  title: string
   size: number
   created_at: string
   expires_at: string | null
@@ -28,6 +29,7 @@ export type ShareRequest = {
   content_type: string
   seconds: number
   reason: string
+  title: string
   created_at: string
   status: 'pending' | 'approved' | 'dismissed' | 'withdrawn' | 'ended' | 'deleted'
   share: Share | null

@@ -9,7 +9,7 @@ export const isPreviewer = (userAgent: string | null) => PREVIEWERS.test(userAge
 
 /** What a chat app is told about a file. */
 export type SharedFile = {
-  name: string
+  title: string
   contentType: string
   size: number
   /** Undefined means the link is permanent. */
@@ -35,7 +35,7 @@ const KINDS: Record<string, string> = {
 
 /** A page of preview details. Addresses must be absolute for chat apps. */
 export function preview(file: SharedFile, link: string, card: string): string {
-  const name = escape(file.name)
+  const title = escape(file.title)
   const details = escape(describe(file))
   const picture =
     IMAGES.includes(file.contentType) && file.size <= MAX_PREVIEW_IMAGE
@@ -48,10 +48,10 @@ export function preview(file: SharedFile, link: string, card: string): string {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>${name}</title>
+<title>${title}</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Homecloud">
-<meta property="og:title" content="${name}">
+<meta property="og:title" content="${title}">
 <meta property="og:description" content="${details}">
 <meta property="og:url" content="${escape(link)}">
 ${picture}
@@ -75,6 +75,17 @@ function formatSize(bytes: number): string {
   if (bytes < 1000) return `${bytes} B`
   if (bytes < 999_500) return `${Math.round(bytes / 1000)} KB`
   return `${(bytes / 1_000_000).toFixed(1)} MB`
+}
+
+/** The title the app stored, percent-encoded, or else the file's name. */
+export function titleOf(file: R2Object): string {
+  try {
+    const title = decodeURIComponent(file.customMetadata?.title ?? '')
+    if (title) return title
+  } catch {
+    // Not something the app wrote.
+  }
+  return fileName(file.httpMetadata?.contentDisposition)
 }
 
 /** Reads the name the app stored, in either form Go's mime package writes. */

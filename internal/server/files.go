@@ -102,9 +102,10 @@ func (s *Server) purgeFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) createShare(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Seconds seconds `json:"seconds"`
+		Title   string  `json:"title"`
 	}
 	if read(w, r, &request) {
-		share, err := s.library.CreateShare(r.Context(), r.PathValue("id"), request.Seconds.duration())
+		share, err := s.library.CreateShare(r.Context(), r.PathValue("id"), request.Seconds.duration(), request.Title)
 		s.result(w, r, share, err)
 	}
 }

@@ -24,6 +24,7 @@ type Request struct {
 	ContentType string    `json:"content_type"`
 	Seconds     int64     `json:"seconds"`
 	Reason      string    `json:"reason"`
+	Title       string    `json:"title"`
 	CreatedAt   time.Time `json:"created_at"`
 	// Status is pending, approved, dismissed or withdrawn, or else "ended" once
 	// an approved link has gone, or "deleted" if the file went first.
@@ -54,11 +55,15 @@ func (l *Library) checkAgentFile(ctx context.Context, agentID, id string) error 
 
 // RequestShare asks the user to approve a link. Asking again about a file that
 // is still waiting gives the same request.
-func (l *Library) RequestShare(ctx context.Context, agentID, fileID string, lifetime time.Duration, reason string) (Request, error) {
+func (l *Library) RequestShare(ctx context.Context, agentID, fileID string, lifetime time.Duration, reason, title string) (Request, error) {
 	if err := checkLifetime(lifetime); err != nil {
 		return Request{}, err
 	}
 	reason, err := cleanNote(reason)
+	if err != nil {
+		return Request{}, err
+	}
+	title, err = cleanTitle(title)
 	if err != nil {
 		return Request{}, err
 	}
@@ -75,9 +80,9 @@ func (l *Library) RequestShare(ctx context.Context, agentID, fileID string, life
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO share_requests (agent_id, file_id, seconds, reason)
-			VALUES ($1, $2, $3, $4) RETURNING id::text`,
-			agentID, fileID, int64(lifetime/time.Second), reason).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO share_requests (agent_id, file_id, seconds, reason, title)
+			VALUES ($1, $2, $3, $4, $5) RETURNING id::text`,
+			agentID, fileID, int64(lifetime/time.Second), reason, title).Scan(&id); err != nil {
 			return fmt.Errorf("record request: %w", err)
 		}
 		return logRequest(ctx, tx, "requested", id)
@@ -117,11 +122,11 @@ func one(requests []Request, err error) (Request, error) {
 
 func (l *Library) requests(ctx context.Context, clause string, args ...any) ([]Request, error) {
 	rows, err := l.db.Query(ctx, `
-		SELECT r.id::text, a.label, f.id::text, f.name, f.size, f.content_type, r.seconds, r.reason, r.created_at,
+		SELECT r.id::text, a.label, f.id::text, f.name, f.size, f.content_type, r.seconds, r.reason, r.title, r.created_at,
 			CASE WHEN r.status = 'pending' AND f.deleted_at IS NOT NULL THEN 'deleted'
 				WHEN r.status = 'approved' AND s.token IS NULL THEN 'ended'
 				ELSE r.status END,
-			s.token, s.name, s.size, s.created_at, s.expires_at
+			s.token, s.name, s.title, s.size, s.created_at, s.expires_at
 		FROM share_requests r
 		JOIN agents a ON a.id = r.agent_id
 		JOIN files f ON f.id = r.file_id
@@ -132,13 +137,13 @@ func (l *Library) requests(ctx context.Context, clause string, args ...any) ([]R
 	}
 	requests, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Request, error) {
 		var request Request
-		var token, name *string
+		var token, name, title *string
 		var size *int64
 		var created, expires *time.Time
 		err := row.Scan(&request.ID, &request.Agent, &request.FileID, &request.Name, &request.Size, &request.ContentType,
-			&request.Seconds, &request.Reason, &request.CreatedAt, &request.Status, &token, &name, &size, &created, &expires)
+			&request.Seconds, &request.Reason, &request.Title, &request.CreatedAt, &request.Status, &token, &name, &title, &size, &created, &expires)
 		if err == nil && token != nil {
-			request.Share = &Share{Token: *token, FileID: &request.FileID, Name: *name, Size: *size, CreatedAt: *created, ExpiresAt: expires}
+			request.Share = &Share{Token: *token, FileID: &request.FileID, Name: *name, Title: *title, Size: *size, CreatedAt: *created, ExpiresAt: expires}
 		}
 		return request, err
 	})
@@ -148,14 +153,14 @@ func (l *Library) requests(ctx context.Context, clause string, args ...any) ([]R
 	return requests, nil
 }
 
-// Approve creates the link. The user may choose a different lifetime from the
-// one asked for.
-func (l *Library) Approve(ctx context.Context, id string, lifetime time.Duration) (Request, error) {
+// Approve creates the link. The user may choose a different lifetime and title
+// from those asked for.
+func (l *Library) Approve(ctx context.Context, id string, lifetime time.Duration, title string) (Request, error) {
 	request, err := l.Request(ctx, id)
 	if err != nil {
 		return Request{}, err
 	}
-	_, err = l.createShare(ctx, request.FileID, lifetime, func(tx pgx.Tx, share Share) error {
+	_, err = l.createShare(ctx, request.FileID, lifetime, title, func(tx pgx.Tx, share Share) error {
 		tag, err := tx.Exec(ctx, `UPDATE share_requests SET status = 'approved', share_token = $2
 			WHERE id = $1 AND status = 'pending'`, id, share.Token)
 		if err != nil {

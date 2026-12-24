@@ -70,12 +70,12 @@ func TestAgentsOnlyReachTheirOwnFiles(t *testing.T) {
 	mine := f.upload("Billy", "mine.txt", "hello", "")
 	theirs := f.agentUpload(other, "Other", "theirs.txt")
 	for _, id := range []string{mine.ID, theirs.ID, "nonsense"} {
-		_, err := f.RequestShare(t.Context(), billy, id, time.Hour, "")
+		_, err := f.RequestShare(t.Context(), billy, id, time.Hour, "", "")
 		f.expectError(err, library.ErrNotFound)
 		_, err = f.FinishAgentUpload(t.Context(), billy, id)
 		f.expectError(err, library.ErrNotFound)
 	}
-	request, err := f.RequestShare(t.Context(), other, theirs.ID, time.Hour, "")
+	request, err := f.RequestShare(t.Context(), other, theirs.ID, time.Hour, "", "")
 	f.must(err)
 	for _, id := range []string{request.ID, "nonsense"} {
 		_, err = f.AgentRequest(t.Context(), billy, id)
@@ -91,30 +91,33 @@ func TestApprove(t *testing.T) {
 	f := setup(t)
 	billy := f.agent("Billy")
 	file := f.agentUpload(billy, "Billy", "graph.png")
-	_, err := f.RequestShare(t.Context(), billy, file.ID, 31*24*time.Hour, "")
+	_, err := f.RequestShare(t.Context(), billy, file.ID, 31*24*time.Hour, "", "")
 	f.expectInvalid(err)
-	request, err := f.RequestShare(t.Context(), billy, file.ID, time.Hour, "You asked for a graph")
+	request, err := f.RequestShare(t.Context(), billy, file.ID, time.Hour, "You asked for a graph", "A graph")
 	f.must(err)
-	again, err := f.RequestShare(t.Context(), billy, file.ID, 2*time.Hour, "")
+	again, err := f.RequestShare(t.Context(), billy, file.ID, 2*time.Hour, "", "")
 	f.must(err)
-	if request.Status != "pending" || request.Share != nil || again.ID != request.ID {
+	if request.Title != "A graph" || request.Status != "pending" || request.Share != nil || again.ID != request.ID {
 		t.Errorf("requests are %+v and %+v", request, again)
 	}
 	if shares, err := f.Shares(t.Context()); err != nil || len(shares) != 0 {
 		t.Errorf("asking shared the file: %v, %v", shares, err)
 	}
 
-	_, err = f.Approve(t.Context(), request.ID, 0)
+	_, err = f.Approve(t.Context(), request.ID, 0, "")
 	f.expectInvalid(err)
-	approved, err := f.Approve(t.Context(), request.ID, 24*time.Hour)
+	approved, err := f.Approve(t.Context(), request.ID, 24*time.Hour, " Café\n energy ")
 	f.must(err)
 	if approved.Status != "approved" || approved.Share == nil || !f.copyExists(approved.Share.Token) {
 		t.Fatalf("approved request is %+v", approved)
 	}
+	if approved.Share.Title != "Café energy" {
+		t.Errorf("title is %q, want the one the user chose", approved.Share.Title)
+	}
 	if left := time.Until(*approved.Share.ExpiresAt); left < 23*time.Hour || left > 24*time.Hour {
 		t.Errorf("link lasts %v, want the time the user chose", left)
 	}
-	_, err = f.Approve(t.Context(), request.ID, time.Hour)
+	_, err = f.Approve(t.Context(), request.ID, time.Hour, "")
 	f.expectError(err, library.ErrDecided)
 	f.expectError(f.Dismiss(t.Context(), request.ID), library.ErrDecided)
 	if shares, err := f.Shares(t.Context()); err != nil || len(shares) != 1 {
@@ -135,7 +138,7 @@ func TestClosedRequestsCannotBeApproved(t *testing.T) {
 	billy := f.agent("Billy")
 	ask := func(name string) (library.File, library.Request) {
 		file := f.agentUpload(billy, "Billy", name)
-		request, err := f.RequestShare(t.Context(), billy, file.ID, time.Hour, "")
+		request, err := f.RequestShare(t.Context(), billy, file.ID, time.Hour, "", "")
 		f.must(err)
 		return file, request
 	}
@@ -149,7 +152,7 @@ func TestClosedRequestsCannotBeApproved(t *testing.T) {
 		dismissed.ID: library.ErrDecided, withdrawn.ID: library.ErrDecided,
 		deleted.ID: library.ErrNotFound, "nonsense": library.ErrNotFound,
 	} {
-		_, err := f.Approve(t.Context(), id, time.Hour)
+		_, err := f.Approve(t.Context(), id, time.Hour, "")
 		f.expectError(err, want)
 	}
 	if request, err := f.Request(t.Context(), deleted.ID); err != nil || request.Status != "deleted" {
@@ -166,7 +169,7 @@ func TestShareLog(t *testing.T) {
 	f := setup(t)
 	file := f.upload("", "a.txt", "hello", "")
 	share := func() library.Share {
-		share, err := f.CreateShare(t.Context(), file.ID, time.Hour)
+		share, err := f.CreateShare(t.Context(), file.ID, time.Hour, "")
 		f.must(err)
 		return share
 	}

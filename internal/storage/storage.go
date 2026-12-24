@@ -37,7 +37,9 @@ const (
 
 	// ExpiryMetadata is read by the Worker, which refuses a copy without it.
 	ExpiryMetadata = "expires-at"
-	neverExpires   = "never"
+	// TitleMetadata is percent-encoded, as metadata has to be ASCII.
+	TitleMetadata = "title"
+	neverExpires  = "never"
 )
 
 var ErrNotFound = errors.New("object not found")
@@ -133,10 +135,14 @@ func (s *Storage) DeleteFile(ctx context.Context, id string) error {
 
 // Share copies a file to the bucket the Worker serves. A nil expiry makes the
 // copy permanent.
-func (s *Storage) Share(ctx context.Context, id, token, name, contentType string, expires *time.Time) error {
+func (s *Storage) Share(ctx context.Context, id, token, name, title, contentType string, expires *time.Time) error {
 	expiry := neverExpires
 	if expires != nil {
 		expiry = strconv.FormatInt(expires.Unix(), 10)
+	}
+	metadata := map[string]string{ExpiryMetadata: expiry}
+	if title != "" {
+		metadata[TitleMetadata] = url.PathEscape(title)
 	}
 	_, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{
 		Bucket:             aws.String(s.shared),
@@ -145,7 +151,7 @@ func (s *Storage) Share(ctx context.Context, id, token, name, contentType string
 		MetadataDirective:  types.MetadataDirectiveReplace,
 		ContentType:        aws.String(contentType),
 		ContentDisposition: aws.String(attachment(name)),
-		Metadata:           map[string]string{ExpiryMetadata: expiry},
+		Metadata:           metadata,
 	})
 	if err != nil {
 		return fmt.Errorf("copy file for sharing: %w", withoutURL(err))
@@ -218,7 +224,7 @@ func (s *Storage) Check(ctx context.Context) error {
 		return fmt.Errorf("download: the file name was not applied (Content-Disposition is %q)", got)
 	}
 
-	if err := s.Share(ctx, id, id, name, contentType, &expires); err != nil {
+	if err := s.Share(ctx, id, id, name, "", contentType, &expires); err != nil {
 		return err
 	}
 	shared, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
