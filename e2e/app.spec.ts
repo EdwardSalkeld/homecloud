@@ -168,10 +168,12 @@ test('share a file and revoke the link', async ({ page }) => {
   await upload(page, file('shared.txt', 'hello'))
   await row(page, 'shared.txt').getByRole('button').click()
   await page.getByLabel('Lasts').selectOption('1 day')
+  await page.getByLabel('Title shown in chats').fill('Christmas quiz')
   await page.getByRole('button', { name: 'Create link' }).click()
   await expect(page.getByLabel('Link to shared.txt')).toHaveValue(
     /^https:\/\/share\.example\.test\/[\w-]{22}$/,
   )
+  await expect(page.getByRole('dialog')).toContainText('Christmas quiz')
   await expect(page.getByRole('dialog')).toContainText(/Expires \d+ \w+ \d{4}/)
   await page.getByRole('button', { name: 'Close' }).click()
   await expect(row(page, 'shared.txt')).toContainText('Shared')
@@ -317,7 +319,7 @@ test('approve a file an agent asks to share', async ({ page, request }) => {
     await request.post(`/api/agent/uploads/${upload.id}/finish`, { headers })
     const asked = await request.post(`/api/agent/files/${upload.id}/requests`, {
       headers,
-      data: { seconds: 2 * 24 * 60 * 60, reason: 'You wanted a graph' },
+      data: { seconds: 2 * 24 * 60 * 60, reason: 'You wanted a graph', title: 'A graph' },
     })
     return (await asked.json()) as { id: string; approve_url: string; public_url?: string }
   }
@@ -334,7 +336,10 @@ test('approve a file an agent asks to share', async ({ page, request }) => {
   await expect(page.getByRole('heading', { name: 'Share this file?' })).toBeVisible()
   await expect(page.getByText('You wanted a graph')).toBeVisible()
   await expect(page.getByLabel('Link lasts').locator('option:checked')).toHaveText('2 days')
+  await expect(page.getByLabel('Title shown in chats')).toHaveValue('A graph')
+  await page.getByLabel('Title shown in chats').fill('Electricity in December')
   await page.getByRole('button', { name: 'Approve' }).click()
+  await expect(page.getByText('Electricity in December')).toBeVisible()
   const link = await page.getByLabel('Link to graph.txt').inputValue()
   expect(await status(graph.id)).toMatchObject({ status: 'approved', public_url: link })
 

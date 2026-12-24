@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { api, type LogEntry, type ShareRequest } from './api.ts'
 import { Empty, ErrorText, FileIcon, useAction } from './components.tsx'
-import { DURATIONS, ShareLink } from './files.tsx'
+import { DURATIONS, ShareLink, TitleInput } from './files.tsx'
 import { dateTime, duration, size } from './format.ts'
 import { useShareOrigin } from './session.ts'
 
@@ -80,6 +80,7 @@ function Decision({ request }: { request: ShareRequest }) {
   const queryClient = useQueryClient()
   const action = useAction()
   const [seconds, setSeconds] = useState(request.seconds)
+  const [title, setTitle] = useState(request.title)
   const choices = DURATIONS.some((choice) => choice.seconds === request.seconds)
     ? DURATIONS
     : [{ label: duration(request.seconds), seconds: request.seconds }, ...DURATIONS]
@@ -97,6 +98,7 @@ function Decision({ request }: { request: ShareRequest }) {
       <a className="button" href={`/api/files/${request.file_id}/download`}>
         <Download /> Download to check
       </a>
+      <TitleInput value={title} onChange={setTitle} name={request.name} />
       <label>
         Link lasts
         <select value={seconds} onChange={(event) => setSeconds(Number(event.target.value))}>
@@ -112,7 +114,7 @@ function Decision({ request }: { request: ShareRequest }) {
         <button
           className="primary"
           disabled={action.busy}
-          onClick={() => decide('approve', { seconds })}
+          onClick={() => decide('approve', { seconds, title })}
         >
           Approve
         </button>

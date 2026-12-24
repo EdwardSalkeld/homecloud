@@ -436,6 +436,7 @@ export const DURATIONS = [
 function ShareSection({ file }: { file: StoredFile }) {
   const queryClient = useQueryClient()
   const [seconds, setSeconds] = useState(7 * 24 * HOUR)
+  const [title, setTitle] = useState('')
   const create = useAction()
   const shares = useQuery({
     queryKey: ['shares'],
@@ -445,13 +446,15 @@ function ShareSection({ file }: { file: StoredFile }) {
 
   const share = () =>
     create.run(async () => {
-      await api('POST', `/api/files/${file.id}/shares`, { seconds })
+      await api('POST', `/api/files/${file.id}/shares`, { seconds, title })
+      setTitle('')
       await queryClient.invalidateQueries()
     })
 
   return (
     <section>
       <h3>Public link</h3>
+      <TitleInput value={title} onChange={setTitle} name={file.name} />
       <div className="share-form">
         <label>
           Lasts
@@ -475,6 +478,25 @@ function ShareSection({ file }: { file: StoredFile }) {
   )
 }
 
+/** What chat apps show for a link. */
+export function TitleInput(props: {
+  value: string
+  onChange: (value: string) => void
+  name: string
+}) {
+  return (
+    <label className="share-title">
+      Title shown in chats
+      <input
+        value={props.value}
+        maxLength={100}
+        placeholder={props.name}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+    </label>
+  )
+}
+
 export function ShareLink({ share, showName }: { share: Share; showName?: boolean }) {
   const queryClient = useQueryClient()
   const revoke = useAction()
@@ -483,6 +505,7 @@ export function ShareLink({ share, showName }: { share: Share; showName?: boolea
   return (
     <div className="share">
       {showName && <strong className="row-name">{share.name}</strong>}
+      {share.title && <span className="row-name">{share.title}</span>}
       <input
         readOnly
         value={url}

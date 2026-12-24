@@ -1,6 +1,11 @@
+import card from './card.png'
+import { isPreviewer, preview, titleOf } from './preview.ts'
 import { parseRange } from './range.ts'
 
-const TOKEN = /^\/([A-Za-z0-9_-]{22})$/
+// Below the link, /file is always the contents, even for a chat app. It lets a
+// preview use a shared image as its picture.
+const LINK = /^\/([A-Za-z0-9_-]{22})(\/file)?$/
+const CARD = '/card.png'
 
 // Only copies under keep/ may be permanent. A lifecycle rule clears temp/.
 const TEMPORARY = 'temp/'
@@ -11,7 +16,9 @@ export default {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return text(405, 'Method not allowed.', { Allow: 'GET, HEAD' })
     }
-    const token = TOKEN.exec(new URL(request.url).pathname)?.[1]
+    const { origin, pathname } = new URL(request.url)
+    if (pathname === CARD) return previewCard(request)
+    const [, token, contentsOnly] = LINK.exec(pathname) ?? []
     if (!token) return missing()
 
     const file =
@@ -23,6 +30,10 @@ export default {
         return missing()
       case 'expired':
         return text(410, 'This link has expired.')
+    }
+
+    if (!contentsOnly && isPreviewer(request.headers.get('User-Agent'))) {
+      return describe(request, file, `${origin}/${token}`, origin + CARD)
     }
 
     const headers = new Headers({
@@ -49,6 +60,31 @@ export default {
     return new Response(contents.body, { status, headers })
   },
 } satisfies ExportedHandler<Env>
+
+function describe(request: Request, file: R2Object, link: string, cardAddress: string): Response {
+  const { contentType = 'application/octet-stream' } = file.httpMetadata ?? {}
+  const expiry = Number(file.customMetadata?.['expires-at'])
+  const details = {
+    title: titleOf(file),
+    contentType,
+    size: file.size,
+    expires: Number.isNaN(expiry) ? undefined : new Date(expiry * 1000),
+  }
+  const body = request.method === 'HEAD' ? null : preview(details, link, cardAddress)
+  return new Response(body, {
+    headers: { ...COMMON_HEADERS, 'Content-Type': 'text/html; charset=utf-8' },
+  })
+}
+
+/** The picture chat apps show for files that are not images. The same for all. */
+const previewCard = (request: Request) =>
+  new Response(request.method === 'HEAD' ? null : card, {
+    headers: {
+      ...COMMON_HEADERS,
+      'Cache-Control': 'public, max-age=86400',
+      'Content-Type': 'image/png',
+    },
+  })
 
 const COMMON_HEADERS = {
   'Cache-Control': 'private, no-store',

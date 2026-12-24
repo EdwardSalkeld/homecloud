@@ -89,9 +89,10 @@ func (s *Server) requestShare(w http.ResponseWriter, r *http.Request, agent auth
 	var body struct {
 		Seconds seconds `json:"seconds"`
 		Reason  string  `json:"reason"`
+		Title   string  `json:"title"`
 	}
 	if read(w, r, &body) {
-		request, err := s.library.RequestShare(r.Context(), agent.ID, r.PathValue("id"), body.Seconds.duration(), body.Reason)
+		request, err := s.library.RequestShare(r.Context(), agent.ID, r.PathValue("id"), body.Seconds.duration(), body.Reason, body.Title)
 		s.result(w, r, s.forAgentEyes(request), err)
 	}
 }
@@ -137,9 +138,10 @@ func (s *Server) request(w http.ResponseWriter, r *http.Request) {
 func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Seconds seconds `json:"seconds"`
+		Title   string  `json:"title"`
 	}
 	if read(w, r, &body) {
-		request, err := s.library.Approve(r.Context(), r.PathValue("id"), body.Seconds.duration())
+		request, err := s.library.Approve(r.Context(), r.PathValue("id"), body.Seconds.duration(), body.Title)
 		s.result(w, r, request, err)
 	}
 }

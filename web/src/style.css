@@ -565,6 +565,9 @@ dialog::backdrop {
 .share {
   width: 100%;
 }
+.share-title {
+  width: 100%;
+}
 .share-form {
   display: flex;
   align-items: flex-end;

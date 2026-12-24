@@ -52,7 +52,7 @@ browser and Cloudflare R2. The exception is text shown on screen.
 | Table | Holds |
 | --- | --- |
 | `files` | Name, folder path, size, content type, note, status, created and deleted times |
-| `shares` | File, name, size, token, created time and expiry (empty means permanent) |
+| `shares` | File, name, title, size, token, created time and expiry (empty means permanent) |
 | `passkeys` | WebAuthn credentials and a label for each |
 | `sessions` | Hashed session tokens, the passkey that started each, last use and expiry |
 | `enrolments` | The hashed one-time link for registering a passkey |
@@ -120,7 +120,7 @@ Sharing copies the file into a second bucket, `shared`, under a long random
 token. The Worker is bound to that bucket only, so a fault in the public code
 cannot expose files that were never shared.
 
-The copy carries its file name and expiry as object metadata. For each request
+The copy carries its file name, title and expiry as object metadata. For each request
 the Worker:
 
 1. Looks up the token. An unknown token returns 404.
@@ -128,6 +128,14 @@ the Worker:
    anything else is refused.
 3. Returns 410 if the expiry has passed.
 4. Streams the file, with support for range requests.
+
+WhatsApp and other chat apps fetch a link to build its preview. The Worker
+recognises them by `User-Agent` and answers with a title, description and
+picture instead of the file. The title is the one
+given when sharing, or else the file name. A small image is its own picture, fetched from
+`/file` below the link. Anything else, and images over 600 KB, get a standard
+one. People always get the file itself, and so does a chat app the Worker does
+not recognise.
 
 Plain text opens on screen. Everything else is sent as a download, so an
 uploaded HTML page cannot run on the domain. Responses also carry `nosniff` and
@@ -167,7 +175,7 @@ to be shared. It has a token instead of a passkey. The token works only under
   back the address of the file's page, which needs a login to open.
 - Add a paste. The app shows which agent added it.
 - Read a paste, if it has been given the link. It cannot list them.
-- Ask to share a file it uploaded, with a lifetime and a reason.
+- Ask to share a file it uploaded, with a lifetime, a reason and a suggested title.
 - Check its own requests, including the public link once approved.
 - Withdraw its own requests, which revokes the link if there is one.
 

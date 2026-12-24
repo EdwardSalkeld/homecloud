@@ -63,9 +63,11 @@ type Folder struct {
 }
 
 type Share struct {
-	Token     string     `json:"token"`
-	FileID    *string    `json:"file_id"`
-	Name      string     `json:"name"`
+	Token  string  `json:"token"`
+	FileID *string `json:"file_id"`
+	Name   string  `json:"name"`
+	// Title is shown for the link in a chat. If empty, the name is.
+	Title     string     `json:"title"`
 	Size      int64      `json:"size"`
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt *time.Time `json:"expires_at"`
@@ -77,7 +79,7 @@ type Store interface {
 	FileSize(ctx context.Context, id string) (int64, error)
 	Read(ctx context.Context, id string) ([]byte, error)
 	DeleteFile(ctx context.Context, id string) error
-	Share(ctx context.Context, id, token, name, contentType string, expires *time.Time) error
+	Share(ctx context.Context, id, token, name, title, contentType string, expires *time.Time) error
 	Unshare(ctx context.Context, token string, expires *time.Time) error
 }
 
@@ -483,22 +485,26 @@ func checkLifetime(lifetime time.Duration) error {
 	return nil
 }
 
-func (l *Library) CreateShare(ctx context.Context, id string, lifetime time.Duration) (Share, error) {
-	return l.createShare(ctx, id, lifetime, func(tx pgx.Tx, share Share) error {
+func (l *Library) CreateShare(ctx context.Context, id string, lifetime time.Duration, title string) (Share, error) {
+	return l.createShare(ctx, id, lifetime, title, func(tx pgx.Tx, share Share) error {
 		return logShare(ctx, tx, "created", nil, share.Token)
 	})
 }
 
 // createShare runs record after recording the link and before making it work,
 // so an error there means nothing was shared.
-func (l *Library) createShare(ctx context.Context, id string, lifetime time.Duration, record func(pgx.Tx, Share) error) (Share, error) {
+func (l *Library) createShare(ctx context.Context, id string, lifetime time.Duration, title string, record func(pgx.Tx, Share) error) (Share, error) {
 	if err := checkLifetime(lifetime); err != nil {
 		return Share{}, err
 	}
+	title, err := cleanTitle(title)
+	if err != nil {
+		return Share{}, err
+	}
 	expires := time.Now().Add(lifetime).Truncate(time.Second)
-	share := Share{Token: newToken(), FileID: &id, ExpiresAt: &expires}
+	share := Share{Token: newToken(), FileID: &id, Title: title, ExpiresAt: &expires}
 	copied := false
-	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
 		// Holds off a delete until the link is recorded, so it is revoked too.
 		if err := lockLive(ctx, tx, id); err != nil {
 			return err
@@ -506,10 +512,10 @@ func (l *Library) createShare(ctx context.Context, id string, lifetime time.Dura
 		var contentType string
 		err := tx.QueryRow(ctx, `
 			WITH file AS (SELECT id, name, size, content_type FROM files WHERE id = $2),
-			share AS (INSERT INTO shares (token, file_id, name, size, expires_at)
-				SELECT $1, id, name, size, $3 FROM file RETURNING created_at)
+			share AS (INSERT INTO shares (token, file_id, name, title, size, expires_at)
+				SELECT $1, id, name, $4, size, $3 FROM file RETURNING created_at)
 			SELECT file.name, file.size, file.content_type, share.created_at FROM file, share`,
-			share.Token, id, expires).Scan(&share.Name, &share.Size, &contentType, &share.CreatedAt)
+			share.Token, id, expires, title).Scan(&share.Name, &share.Size, &contentType, &share.CreatedAt)
 		if err != nil {
 			return fmt.Errorf("record link: %w", err)
 		}
@@ -517,7 +523,7 @@ func (l *Library) createShare(ctx context.Context, id string, lifetime time.Dura
 			return err
 		}
 		copied = true
-		return l.store.Share(ctx, id, share.Token, share.Name, contentType, share.ExpiresAt)
+		return l.store.Share(ctx, id, share.Token, share.Name, share.Title, contentType, share.ExpiresAt)
 	})
 	if err != nil {
 		if copied {
@@ -531,7 +537,7 @@ func (l *Library) createShare(ctx context.Context, id string, lifetime time.Dura
 }
 
 func (l *Library) Shares(ctx context.Context) ([]Share, error) {
-	rows, err := l.db.Query(ctx, `SELECT token, file_id::text, name, size, created_at, expires_at FROM shares
+	rows, err := l.db.Query(ctx, `SELECT token, file_id::text, name, title, size, created_at, expires_at FROM shares
 		WHERE expires_at IS NULL OR expires_at > now() ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("list links: %w", err)
