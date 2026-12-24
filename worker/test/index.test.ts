@@ -1,5 +1,6 @@
 import { env, exports } from 'cloudflare:workers'
 import { beforeEach, expect, test } from 'vitest'
+import { fileName } from '../src/preview.ts'
 
 const TOKEN = 'abcdefghijklmnopqrstuv'
 const soon = () => String(Math.floor(Date.now() / 1000) + 60)
@@ -19,6 +20,9 @@ const put = (
 
 const get = (path: string, init?: RequestInit) =>
   exports.default.fetch(new Request(`https://share.example.test${path}`, init))
+
+/** Fetches as a chat app does when a link is sent. */
+const ask = (path: string) => get(path, { headers: { 'User-Agent': 'WhatsApp/2.24.1 i' } })
 
 test('serves a current link as a download', async () => {
   await put(`temp/${TOKEN}`, soon())
@@ -51,11 +55,17 @@ test('shows plain text on screen', async () => {
   expect(headers.get('Content-Security-Policy')).toContain('sandbox')
 })
 
-test('refuses an expired link', async () => {
+test.each([
+  ['a visitor', `/${TOKEN}`, 'Mozilla/5.0'],
+  ['a chat app', `/${TOKEN}`, 'WhatsApp/2.24.1 i'],
+  ['a preview picture', `/${TOKEN}/file`, 'WhatsApp/2.24.1 i'],
+])('refuses an expired link to %s', async (_, path, userAgent) => {
   await put(`temp/${TOKEN}`, String(Math.floor(Date.now() / 1000) - 1))
-  const response = await get(`/${TOKEN}`)
+  const response = await get(path, { headers: { 'User-Agent': userAgent } })
   expect(response.status).toBe(410)
-  expect(await response.text()).not.toContain('hello')
+  const body = await response.text()
+  expect(body).not.toContain('hello')
+  expect(body).not.toContain('a.txt')
 })
 
 test.each([undefined, '', 'soon', '-1', 'never', '9'.repeat(13)])(
@@ -63,6 +73,7 @@ test.each([undefined, '', 'soon', '-1', 'never', '9'.repeat(13)])(
   async (expiry) => {
     await put(`temp/${TOKEN}`, expiry)
     expect((await get(`/${TOKEN}`)).status).toBe(404)
+    expect((await ask(`/${TOKEN}`)).status).toBe(404)
   },
 )
 
@@ -77,15 +88,22 @@ test('stops as soon as the copy is deleted', async () => {
   await put(`temp/${TOKEN}`, soon())
   await env.SHARED.delete(`temp/${TOKEN}`)
   expect((await get(`/${TOKEN}`)).status).toBe(404)
+  expect((await ask(`/${TOKEN}`)).status).toBe(404)
 })
 
-test.each(['/', '/short', `/temp/${TOKEN}`, `/${TOKEN}/`, `/${TOKEN}x`, `/%2e%2e${TOKEN}`])(
-  'has nothing at %s',
-  async (path) => {
-    await put(`temp/${TOKEN}`, soon())
-    expect((await get(path)).status).toBe(404)
-  },
-)
+test.each([
+  '/',
+  '/short',
+  `/temp/${TOKEN}`,
+  `/${TOKEN}/`,
+  `/${TOKEN}x`,
+  `/${TOKEN}/file/`,
+  `/${TOKEN}/other`,
+  `/%2e%2e${TOKEN}`,
+])('has nothing at %s', async (path) => {
+  await put(`temp/${TOKEN}`, soon())
+  expect((await get(path)).status).toBe(404)
+})
 
 test('answers HEAD without a body and refuses other methods', async () => {
   await put(`temp/${TOKEN}`, soon())
@@ -112,4 +130,99 @@ test.each([
   expect(response.status).toBe(status)
   expect(await response.text()).toBe(body)
   expect(response.headers.get('Content-Range')).toBe(contentRange)
+})
+
+test('describes the file to a chat app', async () => {
+  const expiry = String(Date.UTC(2099, 11, 31, 12) / 1000)
+  await put(`temp/${TOKEN}`, expiry, 'attachment; filename="My quiz.pdf"', 'application/pdf')
+  const response = await ask(`/${TOKEN}`)
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Content-Type')).toBe('text/html; charset=utf-8')
+  expect(response.headers.get('Content-Disposition')).toBeNull()
+  expect(response.headers.get('Cache-Control')).toContain('no-store')
+  expect(response.headers.get('Content-Security-Policy')).toContain('sandbox')
+  const html = await response.text()
+  expect(html).toContain('<meta property="og:title" content="My quiz.pdf">')
+  expect(html).toContain(
+    '<meta property="og:description" content="PDF · 11 B · Available until 31 December">',
+  )
+  expect(html).toContain('<meta property="og:image" content="https://share.example.test/card.png">')
+  expect(html).not.toContain('hello world')
+})
+
+test('gives no end date for a permanent link', async () => {
+  await put(`keep/${TOKEN}`, 'never')
+  expect(await (await ask(`/${TOKEN}`)).text()).not.toContain('Available until')
+})
+
+test('previews an image with the image itself', async () => {
+  await put(`temp/${TOKEN}`, soon(), 'attachment; filename=a.png', 'image/png')
+  const html = await (await ask(`/${TOKEN}`)).text()
+  expect(html).toContain(
+    `<meta property="og:image" content="https://share.example.test/${TOKEN}/file">`,
+  )
+  const picture = await ask(`/${TOKEN}/file`)
+  expect(picture.headers.get('Content-Type')).toBe('image/png')
+  expect(await picture.text()).toBe('hello world')
+})
+
+test('uses the card for an image too large for chat apps', async () => {
+  await env.SHARED.put(`temp/${TOKEN}`, new Uint8Array(600_001), {
+    httpMetadata: { contentType: 'image/jpeg', contentDisposition: 'attachment; filename=a.jpg' },
+    customMetadata: { 'expires-at': soon() },
+  })
+  const html = await (await ask(`/${TOKEN}`)).text()
+  expect(html).toContain('content="https://share.example.test/card.png"')
+})
+
+test.each([
+  'WhatsApp/2.24.1 i',
+  'TelegramBot (like TwitterBot)',
+  'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+  'Mozilla/5.0 (Macintosh) AppleWebKit/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+])('gives a preview to %s', async (userAgent) => {
+  await put(`temp/${TOKEN}`, soon())
+  const response = await get(`/${TOKEN}`, { headers: { 'User-Agent': userAgent } })
+  expect(await response.text()).toContain('og:title')
+})
+
+test.each(['Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Safari/604.1', 'curl/8', ''])(
+  'gives the file itself to %j',
+  async (userAgent) => {
+    await put(`temp/${TOKEN}`, soon())
+    const response = await get(`/${TOKEN}`, { headers: { 'User-Agent': userAgent } })
+    expect(await response.text()).toBe('hello world')
+  },
+)
+
+test('escapes the name', async () => {
+  const attack = '"><script>alert(1)</script>'
+  await env.SHARED.put(`temp/${TOKEN}`, 'hello', {
+    httpMetadata: {
+      contentType: 'text/plain',
+      contentDisposition: `attachment; filename*=utf-8''${encodeURIComponent(attack)}`,
+    },
+    customMetadata: { 'expires-at': soon() },
+  })
+  const html = await (await ask(`/${TOKEN}`)).text()
+  expect(html).not.toContain('<script')
+  expect(html).toContain('<title>&quot;&gt;&lt;script&gt;')
+})
+
+test.each([
+  ['attachment; filename=a.pdf', 'a.pdf'],
+  ['attachment; filename="My \\"best\\" quiz.pdf"', 'My "best" quiz.pdf'],
+  ["attachment; filename*=utf-8''caf%C3%A9%20menu.pdf", 'café menu.pdf'],
+  ["attachment; filename*=utf-8''%E9.pdf", 'Shared file'],
+  ['attachment', 'Shared file'],
+  [undefined, 'Shared file'],
+])('reads the name from %j', (disposition, name) => {
+  expect(fileName(disposition)).toBe(name)
+})
+
+test('serves the preview card without a link', async () => {
+  const response = await get('/card.png')
+  expect(response.status).toBe(200)
+  expect(response.headers.get('Content-Type')).toBe('image/png')
+  expect((await response.arrayBuffer()).byteLength).toBeLessThan(600_000)
 })

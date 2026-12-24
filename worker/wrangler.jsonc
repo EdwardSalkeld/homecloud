@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "homecloud-share",
   "main": "src/index.ts",
+  // Bundles the picture used in link previews.
+  "rules": [{ "type": "Data", "globs": ["**/*.png"], "fallthrough": false }],
   "compatibility_date": "2026-12-01",
   // The only public address. Deploying creates its DNS record and certificate.
   "routes": [{ "pattern": "share.salkeld.net", "custom_domain": true }],

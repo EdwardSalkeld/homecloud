@@ -129,6 +129,13 @@ the Worker:
 3. Returns 410 if the expiry has passed.
 4. Streams the file, with support for range requests.
 
+WhatsApp and other chat apps fetch a link to build its preview. The Worker
+recognises them by `User-Agent` and answers with a title, description and
+picture instead of the file. A small image is its own picture, fetched from
+`/file` below the link. Anything else, and images over 600 KB, get a standard
+one. People always get the file itself, and so does a chat app the Worker does
+not recognise.
+
 Plain text opens on screen. Everything else is sent as a download, so an
 uploaded HTML page cannot run on the domain. Responses also carry `nosniff` and
 are not cached by anything shared.
