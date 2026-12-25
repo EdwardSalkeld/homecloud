@@ -163,7 +163,8 @@ does not appear in the URL.
 - A link is a snapshot. Replacing or editing the file does not change it.
 - Revoking deletes the copy, and takes effect on the next request.
 - Links keep working when the home connection is down.
-- There are no download counts, because the Worker cannot reach Postgres.
+- The app has no download counts, because the Worker cannot reach Postgres.
+  Cloudflare keeps the Worker's request logs for a few days, in its dashboard.
 
 ## Agents
 

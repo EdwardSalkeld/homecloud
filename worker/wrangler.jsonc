@@ -11,6 +11,7 @@
   "preview_urls": false,
   // This Worker must never be bound to the private files bucket.
   "r2_buckets": [{ "binding": "SHARED", "bucket_name": "homecloud-shared" }],
-  // Request logs would record link tokens.
-  "observability": { "enabled": false },
+  // Request logs show when a link is opened. They include the whole link, so
+  // anyone who can read them can open it.
+  "observability": { "enabled": true },
 }
