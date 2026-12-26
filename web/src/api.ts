@@ -9,6 +9,7 @@ export type StoredFile = {
   deleted_at: string | null
   links: number
   agent: string | null
+  modified_at: string | null
 }
 export type Folder = { name: string; path: string; files: number; size: number }
 export type Share = {
@@ -46,6 +47,35 @@ export type LogEntry = {
   expires_at: string | null
 }
 export type Agent = { id: string; label: string; created_at: string; last_used_at: string | null }
+export type ReadFile = {
+  id: string
+  folder: string
+  name: string
+  size: number
+  content_type: string
+  allowed: boolean
+  available: boolean
+}
+export type ReadRequest = {
+  id: string
+  agent: string
+  reason: string
+  seconds: number
+  created_at: string
+  status: 'pending' | 'approved' | 'dismissed' | 'withdrawn' | 'ended'
+  expires_at: string | null
+  files: ReadFile[]
+}
+export type ReadLogEntry = {
+  id: number
+  at: string
+  event: 'requested' | 'approved' | 'dismissed' | 'withdrawn' | 'ended' | 'read'
+  agent: string
+  files: string[]
+  reason: string
+  expires_at: string | null
+}
+export type Suggestion = { file_id: string; agent: string; folder: string; name: string }
 export type Device = Agent
 export type Session = { max_file_bytes: number; share_origin: string }
 export type Passkey = {
@@ -62,7 +92,12 @@ export type Login = {
   last_used_at: string
   current: boolean
 }
-export type Upload = { id: string; url: string; content_type: string }
+export type Upload = {
+  id: string
+  url: string
+  content_type: string
+  already_there: boolean
+}
 export type OnConflict = '' | 'keep_both' | 'replace'
 
 export class ApiError extends Error {

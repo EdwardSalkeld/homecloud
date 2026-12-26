@@ -33,6 +33,8 @@ const (
 var (
 	ErrNotFound = errors.New("not found")
 	ErrConflict = errors.New("name already in use")
+
+	errAlreadyThere = errors.New("the same file is already there")
 )
 
 // InvalidError carries a message written for the user.
@@ -54,6 +56,8 @@ type File struct {
 	Links       int        `json:"links"`
 	// Agent is who added it, or nil for the user.
 	Agent *string `json:"agent"`
+	// ModifiedAt is when it last changed where it came from, or nil if not known.
+	ModifiedAt *time.Time `json:"modified_at"`
 }
 
 type Folder struct {
@@ -98,7 +102,7 @@ func New(db *pgxpool.Pool, store Store, maxBytes int64) *Library {
 
 const fileColumns = `f.id::text, f.folder, f.name, f.size, f.content_type, f.note, f.created_at, f.deleted_at,
 	(SELECT count(*) FROM shares s WHERE s.file_id = f.id AND (s.expires_at IS NULL OR s.expires_at > now()))::int,
-	(SELECT a.label FROM agents a WHERE a.id = f.agent_id)`
+	(SELECT a.label FROM agents a WHERE a.id = f.agent_id), f.modified_at`
 
 const live = `f.status = 'ready' AND f.deleted_at IS NULL`
 
@@ -138,21 +142,27 @@ func (l *Library) Folders(ctx context.Context) ([]string, error) {
 // Search finds files containing every word, plus near misses on the name. The
 // library is small enough that this needs no index.
 func (l *Library) Search(ctx context.Context, query string) ([]File, error) {
-	words := strings.Fields(strings.ToValidUTF8(strings.ReplaceAll(query, "\x00", ""), ""))
-	if len(words) == 0 {
+	words, patterns := searchWords(query)
+	if words == "" {
 		return []File{}, nil
-	}
-	escape := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	patterns := make([]string, len(words))
-	for i, word := range words {
-		patterns[i] = "%" + escape.Replace(word) + "%"
 	}
 	return l.files(ctx, `
 		WHERE `+live+` AND (
 			(f.folder || '/' || f.name || ' ' || f.note) ILIKE ALL ($1)
 			OR word_similarity($2, f.name) > 0.5)
 		ORDER BY f.name ILIKE ALL ($1) DESC, word_similarity($2, f.name) DESC, f.created_at DESC
-		LIMIT $3`, patterns, strings.Join(words, " "), searchLimit)
+		LIMIT $3`, patterns, words, searchLimit)
+}
+
+// searchWords gives the words of a query, tidied, and a pattern to match each.
+func searchWords(query string) (string, []string) {
+	words := strings.Fields(strings.ToValidUTF8(strings.ReplaceAll(query, "\x00", ""), ""))
+	escape := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	patterns := make([]string, len(words))
+	for i, word := range words {
+		patterns[i] = "%" + escape.Replace(word) + "%"
+	}
+	return strings.Join(words, " "), patterns
 }
 
 func (l *Library) Trash(ctx context.Context) ([]File, error) {
@@ -178,13 +188,17 @@ type NewUpload struct {
 	ContentType string `json:"content_type"`
 	// OnConflict is empty to refuse a name already in use, or "keep_both" or
 	// "replace".
-	OnConflict string `json:"on_conflict"`
+	OnConflict string     `json:"on_conflict"`
+	ModifiedAt *time.Time `json:"modified_at"`
 }
 
+// Upload says where to send the contents, unless AlreadyThere is set.
 type Upload struct {
 	ID          string `json:"id"`
 	URL         string `json:"url"`
 	ContentType string `json:"content_type"`
+	// AlreadyThere means the same file is in the folder, so nothing is needed.
+	AlreadyThere bool `json:"already_there"`
 }
 
 func (l *Library) StartUpload(ctx context.Context, request NewUpload) (Upload, error) {
@@ -193,6 +207,9 @@ func (l *Library) StartUpload(ctx context.Context, request NewUpload) (Upload, e
 
 func (l *Library) startUpload(ctx context.Context, request NewUpload, agentID *string) (Upload, error) {
 	id, contentType, err := l.recordUpload(ctx, request, agentID)
+	if errors.Is(err, errAlreadyThere) {
+		return Upload{AlreadyThere: true}, nil
+	}
 	if err != nil {
 		return Upload{}, err
 	}
@@ -216,17 +233,21 @@ func (l *Library) recordUpload(ctx context.Context, request NewUpload, agentID *
 	if request.Size > l.maxBytes {
 		return "", "", invalid(fmt.Sprintf("Files can be up to %d MB.", l.maxBytes/1_000_000))
 	}
+	modified := cleanModified(request.ModifiedAt)
 	switch request.OnConflict {
 	case "keep_both", "replace":
 	case "":
-		var taken bool
-		err := l.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files f WHERE `+live+` AND f.folder = $1 AND f.name = $2)`,
-			folder, name).Scan(&taken)
-		if err != nil {
-			return "", "", fmt.Errorf("check name: %w", err)
+		var same bool
+		err := l.db.QueryRow(ctx, `SELECT f.size = $3 AND f.modified_at IS NOT DISTINCT FROM $4 AND f.modified_at IS NOT NULL
+			FROM files f WHERE `+live+` AND f.folder = $1 AND f.name = $2`, folder, name, request.Size, modified).Scan(&same)
+		if err == nil && same {
+			return "", "", errAlreadyThere
 		}
-		if taken {
+		if err == nil {
 			return "", "", ErrConflict
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return "", "", fmt.Errorf("check name: %w", err)
 		}
 	default:
 		return "", "", invalid("Unknown choice for a name already in use.")
@@ -234,9 +255,9 @@ func (l *Library) recordUpload(ctx context.Context, request NewUpload, agentID *
 
 	contentType = cleanContentType(request.ContentType)
 	err = l.db.QueryRow(ctx, `
-		INSERT INTO files (folder, name, size, content_type, replace_existing, agent_id)
-		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`,
-		folder, name, request.Size, contentType, request.OnConflict == "replace", agentID).Scan(&id)
+		INSERT INTO files (folder, name, size, content_type, replace_existing, agent_id, modified_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id::text`,
+		folder, name, request.Size, contentType, request.OnConflict == "replace", agentID, modified).Scan(&id)
 	if err != nil {
 		return "", "", fmt.Errorf("record upload: %w", err)
 	}
@@ -365,18 +386,21 @@ func (l *Library) MoveFolder(ctx context.Context, from, to string) error {
 	if strings.HasPrefix(to, from+"/") {
 		return invalid("A folder can't be moved inside itself.")
 	}
-	tag, err := l.db.Exec(ctx, `UPDATE files f SET folder = $2 || substr(f.folder, length($1) + 1)
-		WHERE `+live+` AND (f.folder = $1 OR starts_with(f.folder, $1 || '/'))`, from, to)
+	err = pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE files f SET folder = $2 || substr(f.folder, length($1) + 1)
+			WHERE `+live+` AND (f.folder = $1 OR starts_with(f.folder, $1 || '/'))`, from, to)
+		if err != nil {
+			return fmt.Errorf("move folder: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return moveHidden(ctx, tx, from, to)
+	})
 	if isUniqueViolation(err) {
 		return ErrConflict
 	}
-	if err != nil {
-		return fmt.Errorf("move folder: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return err
 }
 
 // Delete moves a file to the trash and revokes its links. The links go first,

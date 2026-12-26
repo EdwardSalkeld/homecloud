@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bot, History, KeyRound, Plus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useReads } from './agents.tsx'
 import { api, type Agent, type Login, type Passkey, type Share, type StoredFile } from './api.ts'
 import { Dialog, Empty, ErrorText, FileIcon, useAction, useToast } from './components.tsx'
 import { DevicesSection } from './devices.tsx'
@@ -175,6 +176,7 @@ export function SettingsPage() {
   const queryClient = useQueryClient()
   const action = useAction()
   const [adding, setAdding] = useState(false)
+  const reads = useReads()
   const passkeys = useQuery({
     queryKey: ['passkeys'],
     queryFn: () => api<Passkey[]>('GET', '/api/passkeys'),
@@ -202,6 +204,15 @@ export function SettingsPage() {
         {action.error || passkeys.error?.message || logins.error?.message || agents.error?.message}
       </ErrorText>
 
+      {reads.pending.length > 0 && (
+        <p className="notice">
+          <Link to="/agents">
+            {reads.pending.length === 1
+              ? 'An agent is asking to read files'
+              : `Agents have ${reads.pending.length} requests to read files`}
+          </Link>
+        </p>
+      )}
       <section className="settings">
         <div className="section-head">
           <h2>Passkeys</h2>
@@ -274,7 +285,12 @@ export function SettingsPage() {
 
       {!!agents.data?.length && (
         <section className="settings">
-          <h2>Agents</h2>
+          <div className="section-head">
+            <h2>Agents</h2>
+            <Link to="/agents" className="button">
+              What they can see
+            </Link>
+          </div>
           <ul className="rows">
             {agents.data.map((agent) => (
               <li key={agent.id} className="row">
@@ -301,8 +317,8 @@ export function SettingsPage() {
             ))}
           </ul>
           <p className="hint">
-            An agent can add files to its own folder and ask you to share them. Removing one stops
-            its token working. Links you approved carry on.
+            An agent can add files to its own folder, see the names of others, and ask to share or
+            read them. Removing one stops its token working. Links you approved carry on.
           </p>
         </section>
       )}

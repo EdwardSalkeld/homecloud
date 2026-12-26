@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { api, type StoredFile } from './api.ts'
+import { api, type StoredFile, type Suggestion } from './api.ts'
 import { Empty, ErrorText, useAction } from './components.tsx'
 import {
   FileList,
@@ -30,7 +30,18 @@ export function useInbox() {
   return { listing, files }
 }
 
+function useSuggestions() {
+  const suggestions = useQuery({
+    queryKey: ['suggestions'],
+    queryFn: () => api<Suggestion[]>('GET', '/api/suggestions'),
+  })
+  return (file: StoredFile) => suggestions.data?.find(({ file_id }) => file_id === file.id)
+}
+
+const describe = ({ agent, folder, name }: Suggestion) => `${agent} suggests ${folder}/${name}`
+
 export function InboxPage() {
+  const suggestionFor = useSuggestions()
   const navigate = useNavigate()
   const { listing, files } = useInbox()
   const folders = listing.data?.folders ?? []
@@ -59,7 +70,16 @@ export function InboxPage() {
           too. <Link to={folderLink(FOLDER)}>Open in Files</Link>
         </p>
       )}
-      {files && <FileList files={files} onOpen={(file) => void navigate(sortLink(file))} />}
+      {files && (
+        <FileList
+          files={files}
+          detail={(file) => {
+            const suggestion = suggestionFor(file)
+            return suggestion && describe(suggestion)
+          }}
+          onOpen={(file) => void navigate(sortLink(file))}
+        />
+      )}
     </UploadArea>
   )
 }
@@ -92,7 +112,9 @@ export function SortPage() {
           <Preview file={file} />
           <p className="meta">
             {size(file.size)}, added {file.agent && `by ${file.agent} `}
-            {dateTime(file.created_at)} · <a href={`/api/files/${file.id}/download`}>Download</a>
+            {dateTime(file.created_at)}
+            {file.modified_at && `, last changed ${dateTime(file.modified_at)}`} ·{' '}
+            <a href={`/api/files/${file.id}/download`}>Download</a>
           </p>
         </div>
         <SortForm key={file.id} file={file} next={next} />
@@ -109,6 +131,7 @@ function SortForm({ file, next }: { file: StoredFile; next?: StoredFile }) {
   const [note, setNote] = useState(file.note)
   const save = useAction()
   const trash = useTrash(file)
+  const suggestion = useSuggestions()(file)
   const recent = useQuery({
     queryKey: ['folders', 'recent'],
     queryFn: () => api<string[]>('GET', '/api/folders/recent'),
@@ -126,6 +149,20 @@ function SortForm({ file, next }: { file: StoredFile; next?: StoredFile }) {
 
   return (
     <form onSubmit={submit}>
+      {suggestion && (
+        <div className="suggestion">
+          <span>{describe(suggestion)}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setFolder(suggestion.folder)
+              setName(suggestion.name)
+            }}
+          >
+            Use this
+          </button>
+        </div>
+      )}
       <label>
         Name
         <input value={name} required onChange={(event) => setName(event.target.value)} />

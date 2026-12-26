@@ -17,6 +17,7 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom'
+import { AgentsPage, ReadHistoryPage, ReadRequestPage, useReads } from './agents.tsx'
 import { ApiError } from './api.ts'
 import { ErrorText, ToastProvider, UploadPanel } from './components.tsx'
 import { FilePage, FilesPage } from './files.tsx'
@@ -87,6 +88,15 @@ function InboxCount() {
   return count ? <span className="count">{count}</span> : null
 }
 
+function ReadCount() {
+  const count = useReads().pending.length
+  return count ? (
+    <span className="count" title="Agents asking to read files">
+      {count}
+    </span>
+  ) : null
+}
+
 function App() {
   const session = useQuery(sessionQuery)
   if (session.isPending) return null
@@ -112,6 +122,7 @@ function App() {
             <NavLink key={to} to={to} end={to === '/'}>
               <Icon aria-hidden /> <span>{label}</span>
               {to === '/inbox' && <InboxCount />}
+              {to === '/settings' && <ReadCount />}
             </NavLink>
           ))}
         </nav>
@@ -126,6 +137,9 @@ function App() {
           <Route path="/links" element={<LinksPage />} />
           <Route path="/links/history" element={<HistoryPage />} />
           <Route path="/requests/:id" element={<RequestPage />} />
+          <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/agents/history" element={<ReadHistoryPage />} />
+          <Route path="/reads/:id" element={<ReadRequestPage />} />
           <Route path="/trash" element={<TrashPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
