@@ -9,7 +9,7 @@ Status: version 1 is built. [Setting it up](setup.md) covers deployment.
 ## Goals
 
 - Upload, search and download files from a browser, on a phone or a computer.
-- Organise files in simple folders.
+- Organise files in simple folders, with an inbox for those not sorted yet.
 - Log in with passkeys only.
 - Share a file by a public link that expires.
 
@@ -56,6 +56,7 @@ browser and Cloudflare R2. The exception is text shown on screen.
 | `passkeys` | WebAuthn credentials and a label for each |
 | `sessions` | Hashed session tokens, the passkey that started each, last use and expiry |
 | `enrolments` | The hashed one-time link for registering a passkey |
+| `inbox_devices` | A name and hashed token for each phone that can add to the inbox |
 | `agents` | A name and hashed token for each program allowed in |
 | `share_requests` | A file an agent wants shared, for how long, why, and the answer |
 | `share_log` | Everything asked for, shared, revoked and expired |
@@ -92,8 +93,35 @@ replace. Replacing moves the old file to the trash.
 The app checks the session, then redirects to a presigned URL that lasts a few
 minutes and sets the original file name.
 
-Each file also has a page at `/files/<id>`, which shows images and text. Its address
+Each file also has a page at `/files/<id>`, which shows images, PDFs and text. Its address
 survives renaming and moving the file, and asks for a login first if needed.
+
+PDFs are the only type sent to open in the browser. Others, such as web pages,
+could run as code.
+
+### Inbox
+
+Files not sorted yet go in the folder `Inbox`. Its page counts them and steps
+through them one at a time, showing each beside its name, folder and note, with
+the folders last filed into a tap away. Nothing there expires.
+
+An iPhone adds files from its share menu, through a shortcut set up once in
+Settings. The shortcut sends the file to `POST /api/inbox` as a form, with a
+token of its own. That token can only add to the inbox. It cannot list, open or
+change anything, and removing the phone in Settings stops it at once.
+
+This is the one upload that passes through the app, because a shortcut that
+signs, sends and confirms is much harder to set up by hand. The app holds the
+file on disk for as long as it takes to pass on. The reply is plain text, which
+the shortcut shows as a notification.
+
+A web page on an iPhone cannot add itself to the share menu, and a native app is
+too much to maintain for this.
+
+### Moving several files
+
+Files chosen in a list are moved together, or not at all if one of their names is
+taken in the new folder.
 
 ### Pastes
 

@@ -27,6 +27,9 @@ const (
 	// The longest is copying the largest file between buckets.
 	callTimeout = time.Minute
 
+	// Bounds sending a whole file that came through the app.
+	writeTimeout = 10 * time.Minute
+
 	uploadURLLifetime   = 15 * time.Minute
 	downloadURLLifetime = 5 * time.Minute
 
@@ -89,11 +92,38 @@ func (s *Storage) UploadURL(ctx context.Context, id, contentType string, size in
 	return request.URL, nil
 }
 
+// Write stores contents the app has been sent, for clients that cannot use
+// UploadURL.
+func (s *Storage) Write(ctx context.Context, id, contentType string, size int64, contents io.ReadSeeker) error {
+	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:        aws.String(s.files),
+		Key:           aws.String(id),
+		ContentType:   aws.String(contentType),
+		ContentLength: aws.Int64(size),
+		IfNoneMatch:   aws.String("*"),
+		Body:          contents,
+	}, func(o *s3.Options) { o.HTTPClient = awshttp.NewBuildableClient().WithTimeout(writeTimeout) })
+	if err != nil {
+		return fmt.Errorf("store file: %w", withoutURL(err))
+	}
+	return nil
+}
+
 func (s *Storage) DownloadURL(ctx context.Context, id, name string) (string, error) {
+	return s.readURL(ctx, id, disposition("attachment", name), nil)
+}
+
+// ViewURL lets the browser show the file. The type must be safe to open.
+func (s *Storage) ViewURL(ctx context.Context, id, name, contentType string) (string, error) {
+	return s.readURL(ctx, id, disposition("inline", name), aws.String(contentType))
+}
+
+func (s *Storage) readURL(ctx context.Context, id, disposition string, contentType *string) (string, error) {
 	request, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{
 		Bucket:                     aws.String(s.files),
 		Key:                        aws.String(id),
-		ResponseContentDisposition: aws.String(attachment(name)),
+		ResponseContentDisposition: aws.String(disposition),
+		ResponseContentType:        contentType,
 	}, s3.WithPresignExpires(downloadURLLifetime))
 	if err != nil {
 		return "", fmt.Errorf("sign download: %w", err)
@@ -273,11 +303,13 @@ func shareKey(token string, expires *time.Time) string {
 	return temporaryPrefix + token
 }
 
-func attachment(name string) string {
-	if value := mime.FormatMediaType("attachment", map[string]string{"filename": name}); value != "" {
+func attachment(name string) string { return disposition("attachment", name) }
+
+func disposition(kind, name string) string {
+	if value := mime.FormatMediaType(kind, map[string]string{"filename": name}); value != "" {
 		return value
 	}
-	return "attachment"
+	return kind
 }
 
 // withoutURL drops the address from a connection error. It would otherwise put

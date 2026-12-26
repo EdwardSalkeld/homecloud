@@ -46,6 +46,11 @@ The app reads its settings from the environment:
 It must sit behind an HTTPS proxy on the same machine that sets `X-Real-IP`,
 which the login rate limit uses. Migrations run when it starts.
 
+Files sent from a phone pass through the proxy, so it has to accept a body a
+little larger than `HOMECLOUD_MAX_FILE_BYTES` and wait while the app stores it.
+For nginx, that is `client_max_body_size 101m` and `proxy_read_timeout 15m` on
+`/api/inbox`.
+
 Check the token and buckets with `homecloud check-storage`. It also confirms that
 the service applies file names, sizes and link expiry. It does not test CORS, which only a browser upload exercises.
 
@@ -56,7 +61,12 @@ Register a second passkey under Settings.
 
 The same command is the way back in after losing every passkey.
 
-## 4. Worker
+## 4. iPhone
+
+Open Settings on the phone, choose Add iPhone, and follow the steps to make the
+shortcut.
+
+## 5. Worker
 
 Run the Deploy Worker workflow, which also runs when `worker/` changes on
 `main`. The first deploy creates the DNS record and certificate for

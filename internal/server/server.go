@@ -58,13 +58,16 @@ func New(cfg config.Config, db *pgxpool.Pool, auth *auth.Auth, library *library.
 	private("GET /api/search", s.search)
 	private("GET /api/trash", s.trash)
 	private("GET /api/folders", s.folders)
+	private("GET /api/folders/recent", s.recentFolders)
 	private("POST /api/folders/move", s.moveFolder)
 	private("POST /api/folders/delete", s.deleteFolder)
 	private("POST /api/uploads", s.startUpload)
 	private("POST /api/uploads/{id}/finish", s.finishUpload)
+	private("POST /api/files/move", s.moveFiles)
 	private("GET /api/files/{id}", s.file)
 	private("GET /api/files/{id}/text", s.fileText)
 	private("GET /api/files/{id}/download", s.download)
+	private("GET /api/files/{id}/view", s.view)
 	private("PATCH /api/files/{id}", s.updateFile)
 	private("DELETE /api/files/{id}", s.deleteFile)
 	private("POST /api/files/{id}/restore", s.restoreFile)
@@ -78,6 +81,9 @@ func New(cfg config.Config, db *pgxpool.Pool, auth *auth.Auth, library *library.
 	private("GET /api/requests/{id}", s.request)
 	private("POST /api/requests/{id}/approve", s.approveRequest)
 	private("POST /api/requests/{id}/dismiss", s.dismissRequest)
+	private("GET /api/devices", s.devices)
+	private("POST /api/devices", s.addDevice)
+	private("DELETE /api/devices/{id}", s.removeDevice)
 	private("GET /api/agents", s.agents)
 	private("DELETE /api/agents/{id}", s.removeAgent)
 
@@ -91,6 +97,9 @@ func New(cfg config.Config, db *pgxpool.Pool, auth *auth.Auth, library *library.
 	agent("GET /api/agent/requests", s.agentRequests)
 	agent("GET /api/agent/requests/{id}", s.agentRequest)
 	agent("DELETE /api/agent/requests/{id}", s.withdrawRequest)
+
+	// All that a device's token can do.
+	mux.HandleFunc("POST "+inboxPath, s.addToInbox)
 
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) { fail(w, http.StatusNotFound, "Not found.") })
 	mux.HandleFunc("/", s.app)
@@ -106,6 +115,7 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		"script-src 'self'",
 		"style-src 'self'",
 		"img-src 'self' " + s.cfg.S3.Endpoint,
+		"frame-src 'self' " + s.cfg.S3.Endpoint,
 		"font-src 'self'",
 		"manifest-src 'self'",
 		"connect-src 'self' " + s.cfg.S3.Endpoint,
@@ -122,7 +132,11 @@ func (s *Server) headers(next http.Handler) http.Handler {
 		if strings.HasPrefix(s.cfg.Origin, "https://") {
 			header.Set("Strict-Transport-Security", "max-age=31536000")
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		limit := int64(maxBodyBytes)
+		if r.URL.Path == inboxPath {
+			limit = s.library.MaxBytes() + maxBodyBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)
 	})
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"time"
@@ -76,6 +77,8 @@ type Share struct {
 type Store interface {
 	UploadURL(ctx context.Context, id, contentType string, size int64) (string, error)
 	DownloadURL(ctx context.Context, id, name string) (string, error)
+	ViewURL(ctx context.Context, id, name, contentType string) (string, error)
+	Write(ctx context.Context, id, contentType string, size int64, contents io.ReadSeeker) error
 	FileSize(ctx context.Context, id string) (int64, error)
 	Read(ctx context.Context, id string) ([]byte, error)
 	DeleteFile(ctx context.Context, id string) error
@@ -189,19 +192,29 @@ func (l *Library) StartUpload(ctx context.Context, request NewUpload) (Upload, e
 }
 
 func (l *Library) startUpload(ctx context.Context, request NewUpload, agentID *string) (Upload, error) {
-	name, err := cleanName(request.Name)
+	id, contentType, err := l.recordUpload(ctx, request, agentID)
 	if err != nil {
 		return Upload{}, err
+	}
+	url, err := l.store.UploadURL(ctx, id, contentType, request.Size)
+	return Upload{ID: id, URL: url, ContentType: contentType}, err
+}
+
+// recordUpload checks the details and gives the ID to store the contents under.
+func (l *Library) recordUpload(ctx context.Context, request NewUpload, agentID *string) (id, contentType string, err error) {
+	name, err := cleanName(request.Name)
+	if err != nil {
+		return "", "", err
 	}
 	folder, err := cleanFolder(request.Folder)
 	if err != nil {
-		return Upload{}, err
+		return "", "", err
 	}
 	if request.Size < 0 {
-		return Upload{}, invalid("The file size isn't valid.")
+		return "", "", invalid("The file size isn't valid.")
 	}
 	if request.Size > l.maxBytes {
-		return Upload{}, invalid(fmt.Sprintf("Files can be up to %d MB.", l.maxBytes/1_000_000))
+		return "", "", invalid(fmt.Sprintf("Files can be up to %d MB.", l.maxBytes/1_000_000))
 	}
 	switch request.OnConflict {
 	case "keep_both", "replace":
@@ -210,25 +223,24 @@ func (l *Library) startUpload(ctx context.Context, request NewUpload, agentID *s
 		err := l.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM files f WHERE `+live+` AND f.folder = $1 AND f.name = $2)`,
 			folder, name).Scan(&taken)
 		if err != nil {
-			return Upload{}, fmt.Errorf("check name: %w", err)
+			return "", "", fmt.Errorf("check name: %w", err)
 		}
 		if taken {
-			return Upload{}, ErrConflict
+			return "", "", ErrConflict
 		}
 	default:
-		return Upload{}, invalid("Unknown choice for a name already in use.")
+		return "", "", invalid("Unknown choice for a name already in use.")
 	}
 
-	upload := Upload{ContentType: cleanContentType(request.ContentType)}
+	contentType = cleanContentType(request.ContentType)
 	err = l.db.QueryRow(ctx, `
 		INSERT INTO files (folder, name, size, content_type, replace_existing, agent_id)
 		VALUES ($1, $2, $3, $4, $5, $6) RETURNING id::text`,
-		folder, name, request.Size, upload.ContentType, request.OnConflict == "replace", agentID).Scan(&upload.ID)
+		folder, name, request.Size, contentType, request.OnConflict == "replace", agentID).Scan(&id)
 	if err != nil {
-		return Upload{}, fmt.Errorf("record upload: %w", err)
+		return "", "", fmt.Errorf("record upload: %w", err)
 	}
-	upload.URL, err = l.store.UploadURL(ctx, upload.ID, upload.ContentType, request.Size)
-	return upload, err
+	return id, contentType, nil
 }
 
 // FinishUpload lists a file once its contents have arrived. Calling it again
@@ -326,7 +338,7 @@ func (l *Library) Update(ctx context.Context, id string, change Change) (File, e
 		return File{}, err
 	}
 	tag, err := l.db.Exec(ctx, `UPDATE files f SET name = coalesce($2, name), folder = coalesce($3, folder),
-		note = coalesce($4, note) WHERE f.id = $1 AND `+live, id, change.Name, change.Folder, change.Note)
+		note = coalesce($4, note), moved_at = CASE WHEN $3 <> folder THEN now() ELSE moved_at END WHERE f.id = $1 AND `+live, id, change.Name, change.Folder, change.Note)
 	if isUniqueViolation(err) {
 		return File{}, ErrConflict
 	}
