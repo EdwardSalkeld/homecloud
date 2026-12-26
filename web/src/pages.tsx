@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, type Agent, type Login, type Passkey, type Share, type StoredFile } from './api.ts'
 import { Dialog, Empty, ErrorText, FileIcon, useAction, useToast } from './components.tsx'
+import { DevicesSection } from './devices.tsx'
 import { ShareLink } from './files.tsx'
 import { date, dateTime, device, size, trashExpiry } from './format.ts'
 import { addPasskey, enrol, logIn } from './passkeys.ts'
@@ -268,6 +269,8 @@ export function SettingsPage() {
           ))}
         </ul>
       </section>
+
+      <DevicesSection />
 
       {!!agents.data?.length && (
         <section className="settings">

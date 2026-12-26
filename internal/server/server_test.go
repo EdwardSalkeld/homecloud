@@ -44,11 +44,12 @@ func TestEverythingPrivateNeedsLogin(t *testing.T) {
 		"GET /api/passkeys", "POST /api/passkeys/begin", "POST /api/passkeys/finish", "DELETE /api/passkeys/x",
 		"GET /api/sessions", "DELETE /api/sessions/x",
 		"GET /api/files", "GET /api/search", "GET /api/trash", "GET /api/folders",
-		"POST /api/folders/move", "POST /api/folders/delete",
+		"GET /api/folders/recent", "POST /api/files/move", "POST /api/folders/move", "POST /api/folders/delete",
 		"POST /api/uploads", "POST /api/uploads" + id + "/finish",
-		"GET /api/files" + id, "GET /api/files" + id + "/text", "GET /api/files" + id + "/download", "PATCH /api/files" + id, "DELETE /api/files" + id,
+		"GET /api/files" + id, "GET /api/files" + id + "/text", "GET /api/files" + id + "/download", "GET /api/files" + id + "/view", "PATCH /api/files" + id, "DELETE /api/files" + id,
 		"POST /api/files" + id + "/restore", "DELETE /api/trash" + id,
 		"POST /api/files" + id + "/shares", "GET /api/shares", "DELETE /api/shares/x",
+		"GET /api/devices", "POST /api/devices", "DELETE /api/devices" + id,
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		for _, headers := range [][]string{nil, {"Cookie", "__Host-homecloud-session=guess"}} {

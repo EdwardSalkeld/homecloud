@@ -622,6 +622,99 @@ dialog::backdrop {
 .paste-form {
   margin-bottom: 32px;
 }
+.sort-page {
+  max-width: 1200px;
+}
+.sort {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+.sort-preview {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+}
+.sort .buttons,
+.recent {
+  flex-wrap: wrap;
+}
+.recent {
+  display: flex;
+  gap: 8px;
+}
+.recent button {
+  max-width: 100%;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+.recent [aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+@media (min-width: 1000px) {
+  .sort {
+    grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+    gap: 36px;
+  }
+}
+.pdf-preview {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+.pdf-preview iframe {
+  width: 100%;
+  height: 65dvh;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.selection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  flex-wrap: wrap;
+}
+.selection > .quiet {
+  margin-left: auto;
+  color: var(--accent);
+}
+.file-list .row-main > .chosen {
+  color: var(--accent);
+}
+.count {
+  min-width: 20px;
+  padding: 0 6px;
+  margin-left: auto;
+  font-size: 0.75rem;
+  line-height: 20px;
+  text-align: center;
+  color: var(--accent-text);
+  background: var(--accent);
+  border-radius: 10px;
+}
+.steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 1.4em;
+}
+.copy-value {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+.copy-value input {
+  min-width: 0;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85rem;
+}
 .text-preview {
   display: grid;
   gap: 8px;
@@ -862,6 +955,18 @@ dialog::backdrop {
     padding: 0;
     font-size: 0.75rem;
     border-radius: 0;
+  }
+  .tabs a {
+    position: relative;
+  }
+  .count {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 6px);
+    margin: 0;
+  }
+  .pdf-preview iframe {
+    height: 45dvh;
   }
   .tabs a.active {
     background: none;

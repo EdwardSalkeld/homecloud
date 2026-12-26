@@ -5,7 +5,7 @@ import {
   QueryClientProvider,
   useQuery,
 } from '@tanstack/react-query'
-import { ClipboardList, Files, Link2, Search, Settings, Trash2 } from 'lucide-react'
+import { ClipboardList, Files, Inbox, Link2, Search, Settings, Trash2 } from 'lucide-react'
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -20,6 +20,7 @@ import {
 import { ApiError } from './api.ts'
 import { ErrorText, ToastProvider, UploadPanel } from './components.tsx'
 import { FilePage, FilesPage } from './files.tsx'
+import { InboxPage, SortPage, useInbox } from './inbox.tsx'
 import { HistoryPage, RequestPage } from './requests.tsx'
 import { EnrolPage, LinksPage, LoginPage, SettingsPage, TrashPage } from './pages.tsx'
 import { PastesPage } from './pastes.tsx'
@@ -45,6 +46,7 @@ const queryClient = new QueryClient({
 
 const NAVIGATION = [
   { to: '/', label: 'Files', icon: Files },
+  { to: '/inbox', label: 'Inbox', icon: Inbox },
   { to: '/pastes', label: 'Pastes', icon: ClipboardList },
   { to: '/links', label: 'Links', icon: Link2 },
   { to: '/trash', label: 'Trash', icon: Trash2 },
@@ -80,6 +82,11 @@ function SearchBox() {
   )
 }
 
+function InboxCount() {
+  const count = useInbox().files?.length
+  return count ? <span className="count">{count}</span> : null
+}
+
 function App() {
   const session = useQuery(sessionQuery)
   if (session.isPending) return null
@@ -102,8 +109,9 @@ function App() {
         <SearchBox />
         <nav className="tabs" aria-label="Main">
           {NAVIGATION.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} end>
+            <NavLink key={to} to={to} end={to === '/'}>
               <Icon aria-hidden /> <span>{label}</span>
+              {to === '/inbox' && <InboxCount />}
             </NavLink>
           ))}
         </nav>
@@ -112,6 +120,8 @@ function App() {
         <Routes>
           <Route path="/" element={<FilesPage />} />
           <Route path="/files/:id" element={<FilePage />} />
+          <Route path="/inbox" element={<InboxPage />} />
+          <Route path="/inbox/:id" element={<SortPage />} />
           <Route path="/pastes" element={<PastesPage />} />
           <Route path="/links" element={<LinksPage />} />
           <Route path="/links/history" element={<HistoryPage />} />

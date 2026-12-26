@@ -359,3 +359,83 @@ test('approve a file an agent asks to share', async ({ page, request }) => {
   await expect(row(page, 'Billy')).toHaveCount(0)
   expect((await request.get('/api/agent/requests', { headers })).status()).toBe(401)
 })
+
+/** Enough of a PDF for a browser to open its viewer. */
+const pdf = Buffer.from(`%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>endobj
+4 0 obj<</Length 48>>stream
+BT /F1 18 Tf 40 100 Td (November statement) Tj ET
+endstream endobj
+trailer<</Root 1 0 R>>`)
+
+test('send files from a phone and sort them', async ({ page, request }) => {
+  await enrol(page)
+  await page.getByRole('link', { name: 'Inbox' }).click()
+  await expect(page.getByText('Nothing to sort')).toBeVisible()
+  await page.getByRole('link', { name: 'Set up a phone' }).click()
+  await page.getByRole('button', { name: 'Add iPhone' }).click()
+  await page.getByLabel('Name').fill('Test phone')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  const address = await page.getByLabel('Address').inputValue()
+  const headers = { Authorization: await page.getByLabel('Authorization').inputValue() }
+  await page.getByRole('button', { name: 'Close' }).click()
+
+  const send = (name: string, mimeType: string, buffer: Buffer) =>
+    request.post(address, { headers, multipart: { file: { name, mimeType, buffer } } })
+  const sent = await send('document(3).pdf', 'application/octet-stream', pdf)
+  expect(await sent.text()).toBe('Added to Inbox: document(3).pdf')
+  await send('letter.txt', 'text/plain', Buffer.from('Dear Edward'))
+  await send('junk.txt', 'text/plain', Buffer.from('buy now'))
+
+  await page.goto('/inbox')
+  await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Inbox3')
+  const viewed = page.waitForResponse(
+    (response) => response.headers()['content-type'] === 'application/pdf',
+  )
+  await page.getByRole('link', { name: 'Sort files' }).click()
+  expect((await viewed).headers()['content-disposition']).toContain('inline')
+  await expect(page.getByRole('heading', { name: 'document(3).pdf' })).toBeVisible()
+  await page.getByLabel('Name').fill('2026-11 Statement.pdf')
+  await page.getByLabel('Folder', { exact: true }).fill('Finance/Statements')
+  await page.getByRole('button', { name: 'File and next' }).click()
+
+  await expect(page.getByRole('heading', { name: 'letter.txt' })).toBeVisible()
+  await expect(page.getByLabel('Name')).toHaveValue('letter.txt')
+  await expect(page.locator('pre')).toHaveText('Dear Edward')
+  await page.getByRole('button', { name: 'Finance/Statements' }).click()
+  await page.getByRole('button', { name: 'File and next' }).click()
+
+  await expect(page.getByRole('heading', { name: 'junk.txt' })).toBeVisible()
+  await page.getByRole('button', { name: 'Trash' }).click()
+  await expect(page.getByText('Nothing to sort')).toBeVisible()
+  await page.goto('/?folder=Finance/Statements')
+  await expect(row(page, '2026-11 Statement.pdf')).toBeVisible()
+  await expect(row(page, 'letter.txt')).toBeVisible()
+
+  await page.getByRole('link', { name: 'Settings' }).click()
+  await row(page, 'Test phone').getByRole('button', { name: 'Remove' }).click()
+  await expect(row(page, 'Test phone')).toHaveCount(0)
+  expect((await send('late.txt', 'text/plain', Buffer.from('x'))).status()).toBe(401)
+})
+
+test('move several files at once', async ({ page }) => {
+  await enrol(page)
+  await page.goto('/?folder=Unsorted')
+  await upload(page, file('one.txt', '1'), file('two.txt', '2'), file('three.txt', '3'))
+  await expect(row(page, 'three.txt')).toBeVisible()
+  await page.getByRole('button', { name: 'Select' }).click()
+  await page.getByRole('main').getByRole('button', { name: /^one/ }).click()
+  await page.getByRole('main').getByRole('button', { name: /^two/ }).click()
+  await expect(page.getByText('2 selected')).toBeVisible()
+  await page.getByRole('button', { name: 'Move' }).click()
+  await page.getByRole('combobox', { name: 'Folder' }).fill('Sorted')
+  await page.getByRole('dialog').getByRole('button', { name: 'Move' }).click()
+  await expect(page.getByText('Moved 2 files to Sorted')).toBeVisible()
+  await expect(row(page, 'one.txt')).toHaveCount(0)
+  await expect(row(page, 'three.txt')).toBeVisible()
+  await page.goto('/?folder=Sorted')
+  await expect(row(page, 'one.txt')).toBeVisible()
+  await expect(row(page, 'two.txt')).toBeVisible()
+})

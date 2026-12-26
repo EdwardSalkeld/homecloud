@@ -27,6 +27,21 @@ func (s *Server) folders(w http.ResponseWriter, r *http.Request) {
 	s.result(w, r, folders, err)
 }
 
+func (s *Server) recentFolders(w http.ResponseWriter, r *http.Request) {
+	folders, err := s.library.RecentFolders(r.Context())
+	s.result(w, r, folders, err)
+}
+
+func (s *Server) moveFiles(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		IDs    []string `json:"ids"`
+		Folder string   `json:"folder"`
+	}
+	if read(w, r, &request) {
+		s.done(w, r, s.library.MoveFiles(r.Context(), request.IDs, request.Folder))
+	}
+}
+
 func (s *Server) moveFolder(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		From string `json:"from"`
@@ -71,6 +86,15 @@ func (s *Server) fileText(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	url, err := s.library.DownloadURL(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	http.Redirect(w, r, url, http.StatusFound)
+}
+
+func (s *Server) view(w http.ResponseWriter, r *http.Request) {
+	url, err := s.library.ViewURL(r.Context(), r.PathValue("id"))
 	if err != nil {
 		s.error(w, r, err)
 		return

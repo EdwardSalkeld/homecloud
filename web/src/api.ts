@@ -46,6 +46,7 @@ export type LogEntry = {
   expires_at: string | null
 }
 export type Agent = { id: string; label: string; created_at: string; last_used_at: string | null }
+export type Device = Agent
 export type Session = { max_file_bytes: number; share_origin: string }
 export type Passkey = {
   id: string

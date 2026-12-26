@@ -8,9 +8,11 @@ import {
   FolderPlus,
   Link2,
   Pencil,
+  Square,
+  SquareCheck,
   Upload,
 } from 'lucide-react'
-import { useRef, useState, type DragEvent, type FormEvent } from 'react'
+import { useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type Folder, type Share, type StoredFile } from './api.ts'
 import {
@@ -63,48 +65,17 @@ function SearchResults({ query }: { query: string }) {
 }
 
 function FolderView({ folder }: { folder: string }) {
-  const { add } = useUploads()
-  const toast = useToast()
-  const picker = useRef<HTMLInputElement>(null)
   const [openFile, setOpenFile] = useState<StoredFile | null>(null)
   const [dialog, setDialog] = useState<'new-folder' | 'edit-folder' | null>(null)
-  const [dragging, setDragging] = useState(false)
   const listing = useQuery({
     queryKey: ['files', folder],
     queryFn: () => api<Listing>('GET', `/api/files?folder=${encodeURIComponent(folder)}`),
   })
 
-  const drop = (event: DragEvent) => {
-    event.preventDefault()
-    setDragging(false)
-    const files: File[] = []
-    let folders = false
-    for (const item of event.dataTransfer.items) {
-      if (item.webkitGetAsEntry()?.isDirectory) folders = true
-      else {
-        const file = item.getAsFile()
-        if (file) files.push(file)
-      }
-    }
-    if (folders) toast({ text: "Folders can't be dropped here. Open one and drop its files." })
-    add(files, folder)
-  }
-
   const parts = folder ? folder.split('/') : []
   const empty = listing.data?.folders.length === 0 && listing.data.files.length === 0
   return (
-    <div
-      className={dragging ? 'drop-area dragging' : 'drop-area'}
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes('Files')) return
-        event.preventDefault()
-        setDragging(true)
-      }}
-      onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
-      }}
-      onDrop={drop}
-    >
+    <UploadArea folder={folder}>
       <div className="page-head">
         <nav className="crumbs" aria-label="Folder">
           <h1>{parts.length ? <Link to="/">Files</Link> : 'Files'}</h1>
@@ -138,20 +109,7 @@ function FolderView({ folder }: { folder: string }) {
           >
             <FolderPlus /> <span>New folder</span>
           </button>
-          <button className="primary" onClick={() => picker.current?.click()}>
-            <Upload /> Upload
-          </button>
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            aria-label="Choose files to upload"
-            onChange={(event) => {
-              add([...(event.target.files ?? [])], folder)
-              event.target.value = ''
-            }}
-          />
+          <UploadButton folder={folder} primary />
         </div>
       </div>
 
@@ -192,14 +150,77 @@ function FolderView({ folder }: { folder: string }) {
         <NewFolderDialog parent={folder} onClose={() => setDialog(null)} />
       )}
       {dialog === 'edit-folder' && <FolderDialog folder={folder} onClose={() => setDialog(null)} />}
+    </UploadArea>
+  )
+}
+
+/** Files dropped anywhere on it are uploaded to the folder. */
+export function UploadArea({ folder, children }: { folder: string; children: ReactNode }) {
+  const { add } = useUploads()
+  const toast = useToast()
+  const [dragging, setDragging] = useState(false)
+
+  const drop = (event: DragEvent) => {
+    event.preventDefault()
+    setDragging(false)
+    const files: File[] = []
+    let folders = false
+    for (const item of event.dataTransfer.items) {
+      if (item.webkitGetAsEntry()?.isDirectory) folders = true
+      else {
+        const file = item.getAsFile()
+        if (file) files.push(file)
+      }
+    }
+    if (folders) toast({ text: "Folders can't be dropped here. Open one and drop its files." })
+    add(files, folder)
+  }
+
+  return (
+    <div
+      className={dragging ? 'drop-area dragging' : 'drop-area'}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes('Files')) return
+        event.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+      }}
+      onDrop={drop}
+    >
+      {children}
     </div>
+  )
+}
+
+export function UploadButton({ folder, primary }: { folder: string; primary?: boolean }) {
+  const { add } = useUploads()
+  const picker = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <button className={primary ? 'primary' : undefined} onClick={() => picker.current?.click()}>
+        <Upload /> Upload
+      </button>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        aria-label="Choose files to upload"
+        onChange={(event) => {
+          add([...(event.target.files ?? [])], folder)
+          event.target.value = ''
+        }}
+      />
+    </>
   )
 }
 
 const columns = { name: 'Name', created_at: 'Date added', size: 'Size' }
 type Column = keyof typeof columns
 
-function FileList({
+export function FileList({
   files,
   showFolder,
   onOpen,
@@ -209,7 +230,17 @@ function FileList({
   onOpen: (file: StoredFile) => void
 }) {
   const [sort, setSort] = useState<{ column: Column; ascending: boolean } | null>(null)
+  // Null unless choosing several files.
+  const [chosen, setChosen] = useState<ReadonlySet<string> | null>(null)
+  const [moving, setMoving] = useState(false)
   if (!files.length) return null
+  const selected = files.filter((file) => chosen?.has(file.id))
+  const toggle = (id: string) =>
+    setChosen((chosen) => {
+      const next = new Set(chosen)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
   const sorted = sort
     ? [...files].sort((a, b) => {
         const difference =
@@ -223,6 +254,37 @@ function FileList({
     : files
   return (
     <section className="file-list">
+      <div className="selection">
+        {chosen ? (
+          <>
+            <span aria-live="polite">{selected.length} selected</span>
+            <span className="buttons">
+              <button
+                className="primary"
+                disabled={!selected.length}
+                onClick={() => setMoving(true)}
+              >
+                Move
+              </button>
+              <button onClick={() => setChosen(new Set(files.map((file) => file.id)))}>All</button>
+              <button onClick={() => setChosen(null)}>Cancel</button>
+            </span>
+          </>
+        ) : (
+          files.length > 1 && (
+            <button className="quiet" onClick={() => setChosen(new Set())}>
+              Select
+            </button>
+          )
+        )}
+      </div>
+      {moving && (
+        <MoveDialog
+          files={selected}
+          onClose={() => setMoving(false)}
+          onMoved={() => setChosen(null)}
+        />
+      )}
       <div className="columns" role="group" aria-label="Sort files">
         <span className="compact">Sort by</span>
         {(Object.keys(columns) as Column[]).map((column) => {
@@ -250,7 +312,12 @@ function FileList({
       <ul className="rows">
         {sorted.map((file) => (
           <li className="row" key={file.id}>
-            <button className="row-main" onClick={() => onOpen(file)}>
+            <button
+              className="row-main"
+              aria-pressed={chosen ? chosen.has(file.id) : undefined}
+              onClick={() => (chosen ? toggle(file.id) : onOpen(file))}
+            >
+              {chosen && (chosen.has(file.id) ? <SquareCheck className="chosen" /> : <Square />)}
               <FileIcon type={file.content_type} />
               <span className="row-text">
                 <span className="row-name">{file.name}</span>
@@ -286,6 +353,38 @@ function FileList({
         ))}
       </ul>
     </section>
+  )
+}
+
+function MoveDialog(props: { files: StoredFile[]; onClose: () => void; onMoved: () => void }) {
+  const { files, onClose, onMoved } = props
+  const queryClient = useQueryClient()
+  const toast = useToast()
+  const [folder, setFolder] = useState('')
+  const move = useAction()
+  const count = `${files.length} file${files.length === 1 ? '' : 's'}`
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    const ids = files.map((file) => file.id)
+    if (!(await move.run(() => api('POST', '/api/files/move', { ids, folder })))) return
+    onClose()
+    onMoved()
+    toast({ text: `Moved ${count} to ${folder.trim() || 'Files'}` })
+    await queryClient.invalidateQueries()
+  }
+  return (
+    <Dialog title={`Move ${count}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label>
+          Folder
+          <FolderInput value={folder} onChange={setFolder} />
+        </label>
+        <ErrorText>{move.error}</ErrorText>
+        <button className="primary" type="submit" disabled={move.busy}>
+          Move
+        </button>
+      </form>
+    </Dialog>
   )
 }
 
@@ -332,11 +431,25 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
 
 const MAX_TEXT_BYTES = 1_000_000
 
-function Preview({ file }: { file: StoredFile }) {
+export function Preview({ file }: { file: StoredFile }) {
+  if (file.content_type === 'application/pdf') return <PdfPreview file={file} />
   if (file.content_type.startsWith('image/')) return <ImagePreview file={file} />
   const text = file.content_type.startsWith('text/') || file.content_type === 'application/json'
   if (text && file.size > 0 && file.size <= MAX_TEXT_BYTES) return <TextPreview file={file} />
   return null
+}
+
+function PdfPreview({ file }: { file: StoredFile }) {
+  const address = `/api/files/${file.id}/view`
+  return (
+    <div className="pdf-preview">
+      {/* Hides the list of pages, which leaves little room for the page itself. */}
+      <iframe src={`${address}#navpanes=0&view=FitH`} title={`Contents of ${file.name}`} />
+      <a href={address} target="_blank" rel="noreferrer">
+        Open the PDF in a new tab
+      </a>
+    </div>
+  )
 }
 
 function TextPreview({ file }: { file: StoredFile }) {
@@ -372,13 +485,12 @@ function ImagePreview({ file }: { file: StoredFile }) {
   )
 }
 
-function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed: () => void }) {
-  const { file, onSaved, onTrashed } = props
+/** Moves a file to the trash, and offers to undo it. */
+export function useTrash(file: StoredFile) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const remove = useAction()
-
-  const trash = async () => {
+  const run = async (onTrashed: () => void) => {
     const done = await remove.run(() => api('DELETE', `/api/files/${file.id}`))
     if (!done) return
     onTrashed()
@@ -394,6 +506,12 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
       },
     })
   }
+  return { busy: remove.busy, error: remove.error, run }
+}
+
+function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed: () => void }) {
+  const { file, onSaved, onTrashed } = props
+  const trash = useTrash(file)
 
   return (
     <>
@@ -415,11 +533,11 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
         <EditSection file={file} onSaved={onSaved} />
       </div>
       <section>
-        <button className="danger" disabled={remove.busy} onClick={trash}>
+        <button className="danger" disabled={trash.busy} onClick={() => trash.run(onTrashed)}>
           Move to trash
         </button>
         <p className="hint">Any links stop working. You can restore the file for 30 days.</p>
-        <ErrorText>{remove.error}</ErrorText>
+        <ErrorText>{trash.error}</ErrorText>
       </section>
     </>
   )
@@ -535,7 +653,12 @@ export function ShareLink({ share, showName }: { share: Share; showName?: boolea
   )
 }
 
-function FolderInput(props: { value: string; onChange: (value: string) => void }) {
+export function FolderInput(props: {
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  required?: boolean
+}) {
   const folders = useQuery({
     queryKey: ['folders'],
     queryFn: () => api<string[]>('GET', '/api/folders'),
@@ -545,7 +668,8 @@ function FolderInput(props: { value: string; onChange: (value: string) => void }
       <input
         value={props.value}
         list="folders"
-        placeholder="Top level"
+        placeholder={props.placeholder ?? 'Top level'}
+        required={props.required}
         autoComplete="off"
         onChange={(event) => props.onChange(event.target.value)}
       />
