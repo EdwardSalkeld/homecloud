@@ -516,3 +516,82 @@ test('drop a folder', async ({ page }) => {
   await expect(row(page, 'b.txt')).toBeVisible()
   await expect(page.getByRole('link', { name: /Old/ })).toBeVisible()
 })
+
+test('an agent looks, asks and reads what it is allowed to', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${homecloud('create-agent', 'Clerk').trim()}` }
+  type Listed = { id: string; folder: string; name: string }
+  const list = async (query = ''): Promise<Listed[]> =>
+    (await request.get(`/api/agent/files?folder=Pay&q=${query}`, { headers })).json()
+
+  await enrol(page)
+  await page.goto('/?folder=Pay/Slips')
+  await upload(page, file('2026-10.txt', 'October'), file('2026-11.txt', 'November'))
+  await expect(row(page, '2026-11.txt')).toBeVisible()
+  await page.goto('/?folder=Pay/Private')
+  await upload(page, file('diary.txt', 'secret'))
+  await expect(row(page, 'diary.txt')).toBeVisible()
+  expect((await list()).map(({ name }) => name)).toEqual([
+    'diary.txt',
+    '2026-10.txt',
+    '2026-11.txt',
+  ])
+  await page.getByRole('button', { name: 'Rename or delete folder' }).click()
+  await page.getByRole('button', { name: 'Hide from agents' }).click()
+  await expect(page.getByRole('button', { name: 'Stop hiding from agents' })).toBeVisible()
+  const files = await list()
+  expect(files.map(({ name }) => name)).toEqual(['2026-10.txt', '2026-11.txt'])
+
+  const asked = await request.post('/api/agent/reads', {
+    headers,
+    data: { file_ids: files.map(({ id }) => id), seconds: 86400, reason: 'To add up your pay' },
+  })
+  const { id, approve_url } = await asked.json()
+  const get = (file: Listed) => request.get(`/api/agent/reads/${id}/files/${file.id}`, { headers })
+  expect((await get(files[0]!)).status()).toBe(404)
+
+  await page.goto('/')
+  await expect(page.getByRole('navigation', { name: 'Main' })).toContainText('Settings1')
+  await page.goto(approve_url)
+  await expect(page.getByRole('heading', { name: 'Let Clerk read these files?' })).toBeVisible()
+  await expect(page.getByText('To add up your pay')).toBeVisible()
+  await page.getByRole('checkbox', { name: /2026-10/ }).uncheck()
+  await page.getByRole('button', { name: 'Allow 1 file' }).click()
+  await expect(page.getByText('Clerk can read the ticked files until')).toBeVisible()
+  expect((await get(files[0]!)).status()).toBe(404)
+  const contents = await (await get(files[1]!)).json()
+  expect(await (await request.get(contents.url)).text()).toBe('November')
+
+  await page.goto('/agents')
+  await expect(row(page, 'Pay/Private')).toBeVisible()
+  await row(page, 'Clerk: 1 file').getByRole('button', { name: 'Stop' }).click()
+  await expect(row(page, 'Clerk: 1 file')).toHaveCount(0)
+  expect((await get(files[1]!)).status()).toBe(404)
+  await page.getByRole('link', { name: 'History' }).click()
+  await expect(row(page, 'Clerk read a file')).toContainText('Pay/Slips/2026-11.txt')
+  await expect(row(page, 'You stopped Clerk reading 1 file')).toBeVisible()
+})
+
+test('use the place an agent suggests', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${homecloud('create-agent', 'Filer').trim()}` }
+  await enrol(page)
+  await page.goto('/inbox')
+  await upload(page, file('document(7).txt', 'P60'))
+  await expect(row(page, 'document(7).txt')).toBeVisible()
+  const listed = await (await request.get('/api/agent/files?folder=Inbox', { headers })).json()
+  const suggested = await request.put(`/api/agent/files/${listed[0].id}/suggestion`, {
+    headers,
+    data: { folder: 'Finance/Tax/2025-26', name: 'P60.txt' },
+  })
+  expect(suggested.status()).toBe(204)
+  await page.reload()
+  await expect(row(page, 'document(7).txt')).toContainText(
+    'Filer suggests Finance/Tax/2025-26/P60.txt',
+  )
+  await page.getByRole('link', { name: 'Sort files' }).click()
+  await page.getByRole('button', { name: 'Use this' }).click()
+  await expect(page.getByLabel('Name')).toHaveValue('P60.txt')
+  await page.getByRole('button', { name: 'File it' }).click()
+  await expect(page.getByText('Nothing to sort')).toBeVisible()
+  await page.goto('/?folder=Finance/Tax/2025-26')
+  await expect(row(page, 'P60.txt')).toBeVisible()
+})

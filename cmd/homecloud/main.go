@@ -24,8 +24,9 @@ const usage = `Usage: homecloud <command>
 
   serve                 run the web app
   enrol                 print a one-time link that registers a passkey
-  create-agent <name>   print a token that can add files and ask to share them,
-                        replacing any earlier token for that name
+  create-agent <name>   print a token that can add files, see the names of others,
+                        and ask to share or read them. It replaces any earlier
+                        token for that name
   check-storage         try every storage operation the app needs
 `
 

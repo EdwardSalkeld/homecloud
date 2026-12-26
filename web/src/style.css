@@ -518,6 +518,10 @@ form label {
 .settings > h2 {
   margin-bottom: 16px;
 }
+.settings > p:not(.hint) {
+  max-width: 70ch;
+  margin-bottom: 12px;
+}
 .settings .hint {
   margin-top: 8px;
 }
@@ -714,6 +718,35 @@ dialog::backdrop {
   min-width: 0;
   font-family: ui-monospace, monospace;
   font-size: 0.85rem;
+}
+.suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+  background: var(--hover);
+  border-radius: var(--radius);
+}
+.suggestion > span {
+  min-width: 0;
+}
+.hide-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  max-width: 540px;
+  margin-top: 16px;
+}
+.choice input {
+  width: 20px;
+  min-height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.choice label {
+  cursor: pointer;
 }
 .text-preview {
   display: grid;

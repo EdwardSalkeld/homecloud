@@ -59,6 +59,10 @@ browser and Cloudflare R2. The exception is text shown on screen.
 | `inbox_devices` | A name and hashed token for each phone that can add to the inbox |
 | `agents` | A name and hashed token for each program allowed in |
 | `share_requests` | A file an agent wants shared, for how long, why, and the answer |
+| `hidden_folders` | Folders agents cannot see into |
+| `read_requests`, `read_request_files` | Files an agent wants to read, for how long, why, and the answer for each |
+| `read_log` | Everything asked for, allowed and read by agents |
+| `filing_suggestions` | Where an agent thinks a file in the inbox belongs |
 | `share_log` | Everything asked for, shared, revoked and expired |
 
 A folder is a path on the file row, not an object in its own right. Empty
@@ -211,16 +215,50 @@ to be shared. It has a token instead of a passkey. The token works only under
 - Upload files to a folder named after the agent, without replacing any. It gets
   back the address of the file's page, which needs a login to open.
 - Add a paste. The app shows which agent added it.
-- Read a paste, if it has been given the link. It cannot list them.
+- Read a paste, if it has been given the link. Listing files leaves pastes out.
 - Ask to share a file it uploaded, with a lifetime, a reason and a suggested title.
 - Check its own requests, including the public link once approved.
 - Withdraw its own requests, which revokes the link if there is one.
+- List and search files by name and folder. It also sees their sizes, types and
+  dates, but not their notes.
+- Ask to read files, with a lifetime and a reason, and read those allowed.
+- Suggest a name and folder for a file in the inbox.
 
-It cannot list, change or delete files, read any but pastes, or create a link.
+It cannot change or delete files, or create a link.
 
 Every agent can read any paste whose link it has. The random ID in the link is
 what grants access, so giving an agent the link is the permission. Moving a
-paste out of the folder, or deleting it, ends that.
+paste out of the folder, or deleting it, ends that. Moving another file into the
+folder lets agents that have already listed it read it, if it is text.
+
+### Hidden folders
+
+A folder can be hidden from agents, along with everything inside it. To them, the
+files do not exist: they are not listed, cannot be asked for, and cannot be read
+even if that was approved before. Renaming a hidden folder keeps it hidden.
+Moving a file out of one does not.
+
+### Reading files
+
+An agent asks for up to 100 files at once. Its page shows each file, and any can
+be unticked before approving. Access lasts up to 7 days and can be stopped
+sooner. It covers those files only, and that agent only.
+
+For each file, the agent gets an address in R2 that works for 5 minutes. Each
+time is recorded in `read_log`, which is protected in the same way as the
+[sharing history](#sharing-history). Neither expiry nor stopping can take back
+what was already read, which will also have gone to the service that runs the
+agent.
+
+There is no search inside files, for people or agents. If it is added, it must
+not be open to agents: matches reveal contents.
+
+### Filing suggestions
+
+A suggestion only fills in the form for sorting a file. The user still has to
+save it.
+
+### Asking to share
 
 ```mermaid
 sequenceDiagram

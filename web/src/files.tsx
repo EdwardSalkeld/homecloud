@@ -33,6 +33,7 @@ import {
   useToast,
 } from './components.tsx'
 import { fromDrop, fromPicker } from './folders.ts'
+import { useHiddenFolders } from './agents.tsx'
 import { date, dateTime, size } from './format.ts'
 import { useShareOrigin } from './session.ts'
 import { useUploads } from './uploads.tsx'
@@ -244,10 +245,13 @@ type Column = keyof typeof columns
 export function FileList({
   files,
   showFolder,
+  detail,
   onOpen,
 }: {
   files: StoredFile[]
   showFolder?: boolean
+  /** Something more to say about a file. */
+  detail?: (file: StoredFile) => string | undefined
   onOpen: (file: StoredFile) => void
 }) {
   const [sort, setSort] = useState<{ column: Column; ascending: boolean } | null>(null)
@@ -349,6 +353,7 @@ export function FileList({
                       .join(' · ')}
                   </small>
                 )}
+                {detail?.(file) && <small>{detail(file)}</small>}
                 <small className="compact">
                   {size(file.size)} · {date(file.created_at)}
                 </small>
@@ -565,7 +570,8 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
   )
 }
 
-const HOUR = 60 * 60
+export const HOUR = 60 * 60
+export const DAY = 24 * HOUR
 export const DURATIONS = [
   { label: '1 hour', seconds: HOUR },
   { label: '1 day', seconds: 24 * HOUR },
@@ -779,6 +785,43 @@ function NewFolderDialog({ parent, onClose }: { parent: string; onClose: () => v
   )
 }
 
+function HideSection({ folder }: { folder: string }) {
+  const queryClient = useQueryClient()
+  const change = useAction()
+  const hidden = useHiddenFolders()
+  if (!hidden.data) return null
+  const parent = hidden.data.find((other) => folder.startsWith(`${other}/`))
+  const isHidden = hidden.data.includes(folder)
+  if (parent) {
+    return (
+      <section>
+        <p className="hint">Hidden from agents, because {parent} is.</p>
+      </section>
+    )
+  }
+  return (
+    <section>
+      <button
+        disabled={change.busy}
+        onClick={() =>
+          change.run(async () => {
+            await api('POST', '/api/hidden-folders', { folder, hidden: !isHidden })
+            await queryClient.invalidateQueries()
+          })
+        }
+      >
+        {isHidden ? 'Stop hiding from agents' : 'Hide from agents'}
+      </button>
+      <p className="hint">
+        {isHidden
+          ? "Agents can't see that this folder or anything in it exists."
+          : 'Agents can see the names of files in here, but have to ask before reading them.'}
+      </p>
+      <ErrorText>{change.error}</ErrorText>
+    </section>
+  )
+}
+
 function FolderDialog({ folder, onClose }: { folder: string; onClose: () => void }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -817,6 +860,7 @@ function FolderDialog({ folder, onClose }: { folder: string; onClose: () => void
           Save changes
         </button>
       </form>
+      <HideSection folder={folder} />
       <section>
         {confirming ? (
           <button className="danger" disabled={remove.busy} onClick={trash}>

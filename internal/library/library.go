@@ -142,21 +142,27 @@ func (l *Library) Folders(ctx context.Context) ([]string, error) {
 // Search finds files containing every word, plus near misses on the name. The
 // library is small enough that this needs no index.
 func (l *Library) Search(ctx context.Context, query string) ([]File, error) {
-	words := strings.Fields(strings.ToValidUTF8(strings.ReplaceAll(query, "\x00", ""), ""))
-	if len(words) == 0 {
+	words, patterns := searchWords(query)
+	if words == "" {
 		return []File{}, nil
-	}
-	escape := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-	patterns := make([]string, len(words))
-	for i, word := range words {
-		patterns[i] = "%" + escape.Replace(word) + "%"
 	}
 	return l.files(ctx, `
 		WHERE `+live+` AND (
 			(f.folder || '/' || f.name || ' ' || f.note) ILIKE ALL ($1)
 			OR word_similarity($2, f.name) > 0.5)
 		ORDER BY f.name ILIKE ALL ($1) DESC, word_similarity($2, f.name) DESC, f.created_at DESC
-		LIMIT $3`, patterns, strings.Join(words, " "), searchLimit)
+		LIMIT $3`, patterns, words, searchLimit)
+}
+
+// searchWords gives the words of a query, tidied, and a pattern to match each.
+func searchWords(query string) (string, []string) {
+	words := strings.Fields(strings.ToValidUTF8(strings.ReplaceAll(query, "\x00", ""), ""))
+	escape := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	patterns := make([]string, len(words))
+	for i, word := range words {
+		patterns[i] = "%" + escape.Replace(word) + "%"
+	}
+	return strings.Join(words, " "), patterns
 }
 
 func (l *Library) Trash(ctx context.Context) ([]File, error) {
@@ -380,18 +386,21 @@ func (l *Library) MoveFolder(ctx context.Context, from, to string) error {
 	if strings.HasPrefix(to, from+"/") {
 		return invalid("A folder can't be moved inside itself.")
 	}
-	tag, err := l.db.Exec(ctx, `UPDATE files f SET folder = $2 || substr(f.folder, length($1) + 1)
-		WHERE `+live+` AND (f.folder = $1 OR starts_with(f.folder, $1 || '/'))`, from, to)
+	err = pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE files f SET folder = $2 || substr(f.folder, length($1) + 1)
+			WHERE `+live+` AND (f.folder = $1 OR starts_with(f.folder, $1 || '/'))`, from, to)
+		if err != nil {
+			return fmt.Errorf("move folder: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return moveHidden(ctx, tx, from, to)
+	})
 	if isUniqueViolation(err) {
 		return ErrConflict
 	}
-	if err != nil {
-		return fmt.Errorf("move folder: %w", err)
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return err
 }
 
 // Delete moves a file to the trash and revokes its links. The links go first,

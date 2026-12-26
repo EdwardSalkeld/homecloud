@@ -49,6 +49,8 @@ func TestEverythingPrivateNeedsLogin(t *testing.T) {
 		"GET /api/files" + id, "GET /api/files" + id + "/text", "GET /api/files" + id + "/download", "GET /api/files" + id + "/view", "PATCH /api/files" + id, "DELETE /api/files" + id,
 		"POST /api/files" + id + "/restore", "DELETE /api/trash" + id,
 		"POST /api/files" + id + "/shares", "GET /api/shares", "DELETE /api/shares/x",
+		"GET /api/reads", "GET /api/reads" + id, "POST /api/reads" + id + "/approve", "POST /api/reads" + id + "/dismiss", "POST /api/reads" + id + "/end",
+		"GET /api/read-log", "GET /api/hidden-folders", "POST /api/hidden-folders", "GET /api/suggestions",
 		"GET /api/devices", "POST /api/devices", "DELETE /api/devices" + id,
 	} {
 		method, path, _ := strings.Cut(route, " ")

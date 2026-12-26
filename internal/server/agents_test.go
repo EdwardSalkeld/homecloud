@@ -25,6 +25,8 @@ func TestAgentTokenOnlyWorksOnAgentRoutes(t *testing.T) {
 		"GET /api/requests", "GET /api/requests" + someID,
 		"POST /api/requests" + someID + "/approve", "POST /api/requests" + someID + "/dismiss",
 		"GET /api/agents", "DELETE /api/agents" + someID,
+		"GET /api/reads", "GET /api/reads" + someID, "POST /api/reads" + someID + "/approve", "POST /api/reads" + someID + "/dismiss",
+		"POST /api/reads" + someID + "/end", "GET /api/read-log", "GET /api/hidden-folders", "POST /api/hidden-folders", "GET /api/suggestions",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		for _, headers := range [][]string{
@@ -39,6 +41,8 @@ func TestAgentTokenOnlyWorksOnAgentRoutes(t *testing.T) {
 	for _, route := range []string{
 		"POST /api/agent/uploads", "POST /api/agent/uploads" + someID + "/finish",
 		"POST /api/agent/files" + someID + "/requests", "POST /api/agent/pastes", "GET /api/agent/pastes" + someID,
+		"GET /api/agent/files", "PUT /api/agent/files" + someID + "/suggestion", "POST /api/agent/reads", "GET /api/agent/reads",
+		"GET /api/agent/reads" + someID, "DELETE /api/agent/reads" + someID, "GET /api/agent/reads" + someID + "/files" + someID,
 		"GET /api/agent/requests", "GET /api/agent/requests" + someID, "DELETE /api/agent/requests" + someID,
 	} {
 		method, path, _ := strings.Cut(route, " ")
