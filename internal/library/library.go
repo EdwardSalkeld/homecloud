@@ -657,7 +657,10 @@ func lockLive(ctx context.Context, tx pgx.Tx, id string) error {
 }
 
 func freeName(ctx context.Context, tx pgx.Tx, folder, name string) (string, error) {
-	rows, err := tx.Query(ctx, `SELECT f.name FROM files f WHERE `+live+` AND f.folder = $1`, folder)
+	// Only read the folder's names if the requested name is already taken.
+	// The existing live-name index can answer that check in the same query.
+	rows, err := tx.Query(ctx, `SELECT f.name FROM files f WHERE `+live+` AND f.folder = $1
+		AND EXISTS (SELECT 1 FROM files f WHERE `+live+` AND f.folder = $1 AND f.name = $2)`, folder, name)
 	if err != nil {
 		return "", fmt.Errorf("check names: %w", err)
 	}
