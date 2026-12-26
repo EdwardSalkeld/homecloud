@@ -778,6 +778,14 @@ dialog::backdrop {
   min-height: 48px;
   padding: 0 6px 0 14px;
 }
+.uploads header > span {
+  display: grid;
+  padding: 8px 0;
+}
+.uploads > .hint {
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+}
 .uploads ul {
   max-height: 260px;
   overflow-y: auto;

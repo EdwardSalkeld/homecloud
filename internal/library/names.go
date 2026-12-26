@@ -5,6 +5,7 @@ import (
 	"mime"
 	"path"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -86,6 +87,16 @@ func cleanContentType(value string) string {
 		return "application/octet-stream"
 	}
 	return mediaType
+}
+
+// cleanModified keeps the milliseconds browsers give, so that times compare
+// equal. Zero and nonsense dates count as not known.
+func cleanModified(modified *time.Time) *time.Time {
+	if modified == nil || modified.Unix() <= 0 || modified.Year() > 9999 {
+		return nil
+	}
+	rounded := modified.UTC().Truncate(time.Millisecond)
+	return &rounded
 }
 
 // numbered gives "report (2).pdf" for "report.pdf" and 2.

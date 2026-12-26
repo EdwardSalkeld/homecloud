@@ -92,7 +92,9 @@ export function SortPage() {
           <Preview file={file} />
           <p className="meta">
             {size(file.size)}, added {file.agent && `by ${file.agent} `}
-            {dateTime(file.created_at)} · <a href={`/api/files/${file.id}/download`}>Download</a>
+            {dateTime(file.created_at)}
+            {file.modified_at && `, last changed ${dateTime(file.modified_at)}`} ·{' '}
+            <a href={`/api/files/${file.id}/download`}>Download</a>
           </p>
         </div>
         <SortForm key={file.id} file={file} next={next} />
