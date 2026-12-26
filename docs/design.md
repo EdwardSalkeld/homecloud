@@ -4,7 +4,7 @@ Homecloud is a personal file store for one user. It replaces a Dropbox
 subscription for the case where a file is uploaded on one device and downloaded
 on another, or shared with someone by link.
 
-Status: version 1 is built. [Setting it up](setup.md) covers deployment.
+Status: in use. [Setting it up](setup.md) covers deployment.
 
 ## Goals
 
@@ -13,14 +13,14 @@ Status: version 1 is built. [Setting it up](setup.md) covers deployment.
 - Log in with passkeys only.
 - Share a file by a public link that expires.
 
-Expected size is a few GB, all uploaded by hand. Files are limited to 100 MB
+Expected size is a few GB, uploaded by hand a file or folder at a time. Files are limited to 100 MB
 each.
 
 ## Not goals
 
 - Syncing files to devices.
 - More than one user, or sharing between accounts.
-- Importing from Dropbox.
+- Connecting to Dropbox. Its folders are uploaded from a computer instead.
 
 ## Overview
 
@@ -51,7 +51,7 @@ browser and Cloudflare R2. The exception is text shown on screen.
 
 | Table | Holds |
 | --- | --- |
-| `files` | Name, folder path, size, content type, note, status, created and deleted times |
+| `files` | Name, folder path, size, content type, note, status, and when it was changed, added, moved and deleted |
 | `shares` | File, name, title, size, token, created time and expiry (empty means permanent) |
 | `passkeys` | WebAuthn credentials and a label for each |
 | `sessions` | Hashed session tokens, the passkey that started each, last use and expiry |
@@ -87,6 +87,14 @@ The bucket needs a CORS rule that allows `PUT` from the app's origin.
 
 If the name already exists in the folder, the UI asks whether to keep both or
 replace. Replacing moves the old file to the trash.
+
+A file with the same name, folder, size and modified time as one already there
+is skipped. An interrupted folder upload can therefore be repeated.
+
+Uploading or dropping a folder keeps the folders inside it. Files that macOS,
+Windows, Dropbox and Office leave about, such as `.DS_Store`, are left out and
+counted. Empty folders are lost. The browser does the walking; the server only
+sees one file at a time.
 
 ### Download
 

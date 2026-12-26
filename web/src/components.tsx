@@ -137,31 +137,58 @@ export function FileIcon({ type }: { type: string }) {
   return <File />
 }
 
+// Enough to follow what is happening, however many there are.
+const SHOWN_UPLOADS = 50
+
 export function UploadPanel() {
-  const { items, clearFinished } = useUploads()
-  if (items.length === 0) return null
-  const active = items.filter((item) => item.state === 'waiting' || item.state === 'uploading')
-  const attention = items.filter((item) => item.state === 'conflict' || item.state === 'failed')
-  const title = active.length
-    ? `Uploading ${active.length} file${active.length === 1 ? '' : 's'}`
+  const { items, leftOut, stop, clearFinished } = useUploads()
+  if (items.length === 0 && leftOut === 0) return null
+  const those = (...states: Item['state'][]) => items.filter(({ state }) => states.includes(state))
+  const uploading = those('uploading')
+  const waiting = those('waiting')
+  const attention = those('conflict', 'failed')
+  const finished = those('done', 'same')
+  const active = uploading.length + waiting.length
+  const title = active
+    ? `Uploading ${active} file${active === 1 ? '' : 's'}`
     : attention.length
       ? `${attention.length} upload${attention.length === 1 ? ' needs' : 's need'} attention`
       : 'Uploads finished'
+  const same = those('same').length
+  const summary = [
+    `${finished.length - same} uploaded`,
+    same && `${same} already there`,
+    attention.length && `${attention.length} not uploaded`,
+    leftOut && `${leftOut} system file${leftOut === 1 ? '' : 's'} left out`,
+  ].filter(Boolean)
+  const shown = [...attention, ...uploading, ...waiting, ...finished].slice(0, SHOWN_UPLOADS)
   return (
     <section className="uploads" aria-label="Uploads">
       <header>
-        <strong aria-live="polite">{title}</strong>
-        {active.length < items.length && (
-          <button className="quiet" onClick={clearFinished}>
-            Clear
+        <span>
+          <strong aria-live="polite">{title}</strong>
+          {(items.length > 1 || leftOut > 0) && <small>{summary.join(', ')}</small>}
+        </span>
+        {waiting.length > 0 ? (
+          <button className="quiet" onClick={stop}>
+            Stop
           </button>
+        ) : (
+          active < items.length + leftOut && (
+            <button className="quiet" onClick={clearFinished}>
+              Clear
+            </button>
+          )
         )}
       </header>
       <ul>
-        {items.map((item) => (
+        {shown.map((item) => (
           <UploadRow key={item.key} item={item} />
         ))}
       </ul>
+      {items.length > shown.length && (
+        <p className="hint">And {items.length - shown.length} more</p>
+      )}
     </section>
   )
 }
@@ -170,9 +197,12 @@ function UploadRow({ item }: { item: Item }) {
   const { retry, remove } = useUploads()
   return (
     <li>
-      <span className="upload-name">{item.file.name}</span>
+      <span className="upload-name" title={`${item.folder || 'Files'}/${item.file.name}`}>
+        {item.file.name}
+      </span>
       {item.state === 'waiting' && <small>Waiting</small>}
       {item.state === 'done' && <small>Done</small>}
+      {item.state === 'same' && <small>Already there</small>}
       {item.state === 'uploading' && (
         <>
           <small>
@@ -189,7 +219,7 @@ function UploadRow({ item }: { item: Item }) {
       )}
       {item.state === 'conflict' && (
         <div className="upload-problem">
-          <span>A file with this name is already there.</span>
+          <span>A different file with this name is already in {item.folder || 'Files'}.</span>
           <span className="buttons">
             <button onClick={() => retry(item.key, 'keep_both')}>Keep both</button>
             <button onClick={() => retry(item.key, 'replace')}>Replace</button>
@@ -202,6 +232,7 @@ function UploadRow({ item }: { item: Item }) {
       {item.state === 'failed' && (
         <div className="upload-problem">
           <span className="error">{item.error}</span>
+          <small>In {item.folder || 'Files'}</small>
           <span className="buttons">
             <button onClick={() => retry(item.key)}>Try again</button>
             <button className="quiet" onClick={() => remove(item.key)}>

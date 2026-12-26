@@ -9,6 +9,7 @@ export type StoredFile = {
   deleted_at: string | null
   links: number
   agent: string | null
+  modified_at: string | null
 }
 export type Folder = { name: string; path: string; files: number; size: number }
 export type Share = {
@@ -62,7 +63,12 @@ export type Login = {
   last_used_at: string
   current: boolean
 }
-export type Upload = { id: string; url: string; content_type: string }
+export type Upload = {
+  id: string
+  url: string
+  content_type: string
+  already_there: boolean
+}
 export type OnConflict = '' | 'keep_both' | 'replace'
 
 export class ApiError extends Error {

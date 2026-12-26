@@ -6,13 +6,21 @@ import {
   Download,
   Folder as FolderIcon,
   FolderPlus,
+  FolderUp,
   Link2,
   Pencil,
   Square,
   SquareCheck,
   Upload,
 } from 'lucide-react'
-import { useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react'
+import {
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type FormEvent,
+  type ReactNode,
+} from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, type Folder, type Share, type StoredFile } from './api.ts'
 import {
@@ -24,6 +32,7 @@ import {
   useAction,
   useToast,
 } from './components.tsx'
+import { fromDrop, fromPicker } from './folders.ts'
 import { date, dateTime, size } from './format.ts'
 import { useShareOrigin } from './session.ts'
 import { useUploads } from './uploads.tsx'
@@ -160,20 +169,14 @@ export function UploadArea({ folder, children }: { folder: string; children: Rea
   const toast = useToast()
   const [dragging, setDragging] = useState(false)
 
-  const drop = (event: DragEvent) => {
+  const drop = async (event: DragEvent) => {
     event.preventDefault()
     setDragging(false)
-    const files: File[] = []
-    let folders = false
-    for (const item of event.dataTransfer.items) {
-      if (item.webkitGetAsEntry()?.isDirectory) folders = true
-      else {
-        const file = item.getAsFile()
-        if (file) files.push(file)
-      }
+    try {
+      add(await fromDrop(event.dataTransfer.items), folder)
+    } catch {
+      toast({ text: "Some of that couldn't be read, so nothing was uploaded." })
     }
-    if (folders) toast({ text: "Folders can't be dropped here. Open one and drop its files." })
-    add(files, folder)
   }
 
   return (
@@ -187,7 +190,7 @@ export function UploadArea({ folder, children }: { folder: string; children: Rea
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
       }}
-      onDrop={drop}
+      onDrop={(event) => void drop(event)}
     >
       {children}
     </div>
@@ -196,22 +199,40 @@ export function UploadArea({ folder, children }: { folder: string; children: Rea
 
 export function UploadButton({ folder, primary }: { folder: string; primary?: boolean }) {
   const { add } = useUploads()
-  const picker = useRef<HTMLInputElement>(null)
+  const files = useRef<HTMLInputElement>(null)
+  const folders = useRef<HTMLInputElement>(null)
+  const chosen = (event: ChangeEvent<HTMLInputElement>) => {
+    add(fromPicker(event.target.files ?? []), folder)
+    event.target.value = ''
+  }
   return (
     <>
-      <button className={primary ? 'primary' : undefined} onClick={() => picker.current?.click()}>
+      <button
+        className="new-folder"
+        aria-label="Upload folder"
+        title="Upload a folder and everything in it"
+        onClick={() => folders.current?.click()}
+      >
+        <FolderUp /> <span>Upload folder</span>
+      </button>
+      <button className={primary ? 'primary' : undefined} onClick={() => files.current?.click()}>
         <Upload /> Upload
       </button>
       <input
-        ref={picker}
+        ref={files}
         type="file"
         multiple
         hidden
         aria-label="Choose files to upload"
-        onChange={(event) => {
-          add([...(event.target.files ?? [])], folder)
-          event.target.value = ''
-        }}
+        onChange={chosen}
+      />
+      <input
+        ref={folders}
+        type="file"
+        webkitdirectory=""
+        hidden
+        aria-label="Choose a folder to upload"
+        onChange={chosen}
       />
     </>
   )
@@ -520,6 +541,7 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
         <p className="meta">
           {size(file.size)}, added {file.agent && `by ${file.agent} `}
           {dateTime(file.created_at)}
+          {file.modified_at && `, last changed ${dateTime(file.modified_at)}`}
         </p>
         <span className="buttons">
           <CopyButton text={fileLink(file)} label="Copy private link" />
