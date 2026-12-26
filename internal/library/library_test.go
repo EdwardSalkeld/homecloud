@@ -434,3 +434,43 @@ func TestTidy(t *testing.T) {
 		t.Errorf("kept file holds %q", body)
 	}
 }
+
+func TestTheSameFileIsNotUploadedAgain(t *testing.T) {
+	f := setup(t)
+	modified := time.Date(2019, 5, 3, 10, 0, 0, 123_456_789, time.UTC)
+	start := func(size int64, modified *time.Time, onConflict string) (library.Upload, error) {
+		return f.StartUpload(t.Context(), library.NewUpload{
+			Folder: "Payslips", Name: "a.pdf", Size: size, ContentType: "text/plain", ModifiedAt: modified, OnConflict: onConflict,
+		})
+	}
+	upload, err := start(5, &modified, "")
+	f.must(err)
+	status, err := put(upload.URL, upload.ContentType, "hello")
+	if err != nil || status != http.StatusOK || upload.AlreadyThere {
+		t.Fatalf("upload gave %+v, %d, %v", upload, status, err)
+	}
+	file := f.finish(upload.ID)
+	if file.ModifiedAt == nil || !file.ModifiedAt.Equal(modified.Truncate(time.Millisecond)) {
+		t.Errorf("modified time is %v", file.ModifiedAt)
+	}
+
+	again, err := start(5, &modified, "")
+	if err != nil || !again.AlreadyThere || again.URL != "" {
+		t.Errorf("uploading it again gave %+v, %v", again, err)
+	}
+	later := modified.Add(time.Hour)
+	for _, other := range []struct {
+		size     int64
+		modified *time.Time
+	}{{6, &modified}, {5, &later}, {5, nil}} {
+		_, err := start(other.size, other.modified, "")
+		f.expectError(err, library.ErrConflict)
+	}
+	if kept, err := start(5, &modified, "keep_both"); err != nil || kept.AlreadyThere {
+		t.Errorf("keeping both gave %+v, %v", kept, err)
+	}
+	// Two files that both lack a time cannot be told apart.
+	f.upload("", "b", "x", "")
+	_, err = f.StartUpload(t.Context(), library.NewUpload{Name: "b", Size: 1})
+	f.expectError(err, library.ErrConflict)
+}
