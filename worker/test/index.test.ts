@@ -1,5 +1,5 @@
 import { env, exports } from 'cloudflare:workers'
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { fileName } from '../src/preview.ts'
 
 const TOKEN = 'abcdefghijklmnopqrstuv'
@@ -80,8 +80,13 @@ test.each([undefined, '', 'soon', '-1', 'never', '9'.repeat(13)])(
 test('serves a permanent copy only when it says so', async () => {
   await put(`keep/${TOKEN}`, 'never')
   expect((await get(`/${TOKEN}`)).status).toBe(200)
+  const preview = await ask(`/${TOKEN}`)
+  expect(preview.status).toBe(200)
+  expect(await preview.text()).not.toContain('Available until')
+
   await put(`keep/${TOKEN}`, undefined)
   expect((await get(`/${TOKEN}`)).status).toBe(404)
+  expect((await ask(`/${TOKEN}`)).status).toBe(404)
 })
 
 test('stops as soon as the copy is deleted', async () => {
@@ -150,9 +155,24 @@ test('describes the file to a chat app', async () => {
   expect(html).not.toContain('hello world')
 })
 
-test('gives no end date for a permanent link', async () => {
-  await put(`keep/${TOKEN}`, 'never')
-  expect(await (await ask(`/${TOKEN}`)).text()).not.toContain('Available until')
+test('stops serving the download and preview at the advertised expiry', async () => {
+  const expiresAt = Date.UTC(2099, 11, 31, 12)
+  await put(`temp/${TOKEN}`, String(expiresAt / 1000))
+  const now = vi.spyOn(Date, 'now').mockReturnValue(expiresAt - 1)
+  try {
+    const preview = await ask(`/${TOKEN}`)
+    expect(preview.status).toBe(200)
+    expect(await preview.text()).toContain('Available until 31 December')
+    const download = await get(`/${TOKEN}`)
+    expect(download.status).toBe(200)
+    expect(await download.text()).toBe('hello world')
+
+    now.mockReturnValue(expiresAt)
+    expect((await get(`/${TOKEN}`)).status).toBe(410)
+    expect((await ask(`/${TOKEN}`)).status).toBe(410)
+  } finally {
+    now.mockRestore()
+  }
 })
 
 test('previews an image with the image itself', async () => {

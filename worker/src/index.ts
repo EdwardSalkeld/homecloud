@@ -24,16 +24,17 @@ export default {
     const file =
       (await env.SHARED.head(TEMPORARY + token)) ?? (await env.SHARED.head(PERMANENT + token))
     if (!file) return missing()
-    switch (lifetime(file)) {
-      case 'invalid':
-        console.error('A shared copy has no valid expiry')
-        return missing()
-      case 'expired':
-        return text(410, 'This link has expired.')
+    const expiresAt = expiryOf(file)
+    if (expiresAt === undefined) {
+      console.error('A shared copy has no valid expiry')
+      return missing()
+    }
+    if (expiresAt !== null && Date.now() >= expiresAt) {
+      return text(410, 'This link has expired.')
     }
 
     if (!contentsOnly && isPreviewer(request.headers.get('User-Agent'))) {
-      return describe(request, file, `${origin}/${token}`, origin + CARD)
+      return describe(request, file, expiresAt, `${origin}/${token}`, origin + CARD)
     }
 
     const headers = new Headers({
@@ -61,14 +62,19 @@ export default {
   },
 } satisfies ExportedHandler<Env>
 
-function describe(request: Request, file: R2Object, link: string, cardAddress: string): Response {
+function describe(
+  request: Request,
+  file: R2Object,
+  expiresAt: number | null,
+  link: string,
+  cardAddress: string,
+): Response {
   const { contentType = 'application/octet-stream' } = file.httpMetadata ?? {}
-  const expiry = Number(file.customMetadata?.['expires-at'])
   const details = {
     title: titleOf(file),
     contentType,
     size: file.size,
-    expires: Number.isNaN(expiry) ? undefined : new Date(expiry * 1000),
+    expires: expiresAt === null ? undefined : new Date(expiresAt),
   }
   const body = request.method === 'HEAD' ? null : preview(details, link, cardAddress)
   return new Response(body, {
@@ -94,11 +100,11 @@ const COMMON_HEADERS = {
   'X-Robots-Tag': 'noindex, nofollow',
 }
 
-function lifetime(file: R2Object): 'current' | 'expired' | 'invalid' {
+/** Returns Unix milliseconds, null for a permanent copy, or undefined for invalid metadata. */
+function expiryOf(file: R2Object): number | null | undefined {
   const expiry = file.customMetadata?.['expires-at'] ?? ''
-  if (expiry === 'never') return file.key.startsWith(PERMANENT) ? 'current' : 'invalid'
-  if (!/^\d{1,12}$/.test(expiry)) return 'invalid'
-  return Date.now() < Number(expiry) * 1000 ? 'current' : 'expired'
+  if (expiry === 'never' && file.key.startsWith(PERMANENT)) return null
+  return /^\d{1,12}$/.test(expiry) ? Number(expiry) * 1000 : undefined
 }
 
 /**
