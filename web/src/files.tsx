@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronRight,
   Download,
+  ExternalLink,
   Folder as FolderIcon,
   FolderPlus,
   FolderUp,
@@ -458,11 +459,13 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
 const MAX_TEXT_BYTES = 1_000_000
 const MAX_PAGE_BYTES = 20_000_000
 
+/** Whether a file is a web page that can be opened in its own tab. */
+const opens = (file: StoredFile) =>
+  file.content_type === 'text/html' && file.size > 0 && file.size <= MAX_PAGE_BYTES
+
 export function Preview({ file }: { file: StoredFile }) {
   if (file.content_type === 'application/pdf') return <PdfPreview file={file} />
-  if (file.content_type === 'text/html') {
-    return file.size > 0 && file.size <= MAX_PAGE_BYTES ? <PagePreview file={file} /> : null
-  }
+  if (file.content_type === 'text/html') return opens(file) ? <OpenPage file={file} /> : null
   if (file.content_type.startsWith('image/')) return <ImagePreview file={file} />
   const text = file.content_type.startsWith('text/') || file.content_type === 'application/json'
   if (text && file.size > 0 && file.size <= MAX_TEXT_BYTES) return <TextPreview file={file} />
@@ -472,7 +475,7 @@ export function Preview({ file }: { file: StoredFile }) {
 function PdfPreview({ file }: { file: StoredFile }) {
   const address = `/api/files/${file.id}/view`
   return (
-    <div className="frame-preview">
+    <div className="pdf-preview">
       {/* Hides the list of pages, which leaves little room for the page itself. */}
       <iframe src={`${address}#navpanes=0&view=FitH`} title={`Contents of ${file.name}`} />
       <a href={address} target="_blank" rel="noreferrer">
@@ -482,16 +485,17 @@ function PdfPreview({ file }: { file: StoredFile }) {
   )
 }
 
-/** A web page. The server isolates it from the app, here and in its own tab. */
-function PagePreview({ file }: { file: StoredFile }) {
-  const address = `/api/files/${file.id}/view`
+/** The server isolates the page from the app. */
+function OpenPage({ file }: { file: StoredFile }) {
   return (
-    <div className="frame-preview page-preview">
-      <iframe src={address} title={`Contents of ${file.name}`} />
-      <a href={address} target="_blank" rel="noreferrer">
-        Open the page in a new tab
-      </a>
-    </div>
+    <a
+      className="button primary open-page"
+      href={`/api/files/${file.id}/view`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      <ExternalLink /> Open in a new tab
+    </a>
   )
 }
 
@@ -567,7 +571,10 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
         </p>
         <span className="buttons">
           <CopyButton text={fileLink(file)} label="Copy private link" />
-          <a className="button primary" href={`/api/files/${file.id}/download`}>
+          <a
+            className={opens(file) ? 'button' : 'button primary'}
+            href={`/api/files/${file.id}/download`}
+          >
             <Download /> Download
           </a>
         </span>

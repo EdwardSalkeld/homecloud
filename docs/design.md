@@ -36,7 +36,8 @@ flowchart LR
 ```
 
 The app handles metadata and permissions. File contents go directly between the
-browser and Cloudflare R2. The exceptions are text and web pages shown on screen.
+browser and Cloudflare R2. The exceptions are text and web pages opened in the
+browser.
 
 | Part | Technology | Runs on |
 | --- | --- | --- |
@@ -105,8 +106,9 @@ sees one file at a time.
 The app checks the session, then redirects to a presigned URL that lasts a few
 minutes and sets the original file name.
 
-Each file also has a page at `/files/<id>`, which shows images, PDFs, web pages and text. Its address
-survives renaming and moving the file, and asks for a login first if needed.
+Each file also has a page at `/files/<id>`, which shows images, PDFs and text,
+and opens web pages in a new tab. Its address survives renaming and moving the
+file, and asks for a login first if needed.
 
 PDFs are the only type R2 sends to open in the browser. Others could run as code.
 

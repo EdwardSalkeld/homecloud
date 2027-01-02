@@ -100,7 +100,7 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 // It can load scripts, styles and pictures from elsewhere, as many pages do.
 const pagePolicy = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads; " +
 	"default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; " +
-	"base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 func (s *Server) view(w http.ResponseWriter, r *http.Request) {
 	file, err := s.library.File(r.Context(), r.PathValue("id"))

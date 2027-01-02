@@ -247,13 +247,9 @@ test('open a file from the link an agent gives', async ({ page, request }) => {
   await expect(page.getByText('This file is in the trash.')).toBeVisible()
 })
 
-test('show a web page without letting it into the app', async ({ page }) => {
+test('open a web page without letting it into the app', async ({ page }) => {
   const contents = `<h1>Café report</h1><p></p>
-    <script>
-      let app = 'open'
-      try { parent.document.title } catch { app = 'closed' }
-      document.querySelector('p').textContent = 'origin ' + origin + ', app ' + app
-    </script>`
+    <script>document.querySelector('p').textContent = 'origin ' + origin</script>`
   await enrol(page)
   await upload(page, { ...file('report.html', contents), mimeType: 'text/html' })
   await expect(row(page, 'report.html')).toBeVisible()
@@ -261,16 +257,12 @@ test('show a web page without letting it into the app', async ({ page }) => {
   const { id } = files.find(({ name }: { name: string }) => name === 'report.html')
 
   await page.goto(`/files/${id}`)
-  const shown = page.frameLocator('iframe')
-  await expect(shown.getByRole('heading', { name: 'Café report' })).toBeVisible()
-  await expect(shown.getByRole('paragraph')).toHaveText('origin null, app closed')
-
   const opening = page.waitForEvent('popup')
-  await page.getByRole('link', { name: 'Open the page in a new tab' }).click()
+  await page.getByRole('link', { name: 'Open in a new tab' }).click()
   const tab = await opening
   await expect(tab.getByRole('heading', { name: 'Café report' })).toBeVisible()
-  // Alone in a tab, the page is its own parent, but still not the app's origin.
-  await expect(tab.getByRole('paragraph')).toHaveText('origin null, app open')
+  // Its scripts run, but not as part of the app.
+  await expect(tab.getByRole('paragraph')).toHaveText('origin null')
 })
 
 test('swap pastes with an agent', async ({ page, request }) => {
