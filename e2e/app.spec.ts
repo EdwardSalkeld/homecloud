@@ -247,6 +247,32 @@ test('open a file from the link an agent gives', async ({ page, request }) => {
   await expect(page.getByText('This file is in the trash.')).toBeVisible()
 })
 
+test('show a web page without letting it into the app', async ({ page }) => {
+  const contents = `<h1>Café report</h1><p></p>
+    <script>
+      let app = 'open'
+      try { parent.document.title } catch { app = 'closed' }
+      document.querySelector('p').textContent = 'origin ' + origin + ', app ' + app
+    </script>`
+  await enrol(page)
+  await upload(page, { ...file('report.html', contents), mimeType: 'text/html' })
+  await expect(row(page, 'report.html')).toBeVisible()
+  const { files } = await (await page.request.get('/api/files')).json()
+  const { id } = files.find(({ name }: { name: string }) => name === 'report.html')
+
+  await page.goto(`/files/${id}`)
+  const shown = page.frameLocator('iframe')
+  await expect(shown.getByRole('heading', { name: 'Café report' })).toBeVisible()
+  await expect(shown.getByRole('paragraph')).toHaveText('origin null, app closed')
+
+  const opening = page.waitForEvent('popup')
+  await page.getByRole('link', { name: 'Open the page in a new tab' }).click()
+  const tab = await opening
+  await expect(tab.getByRole('heading', { name: 'Café report' })).toBeVisible()
+  // Alone in a tab, the page is its own parent, but still not the app's origin.
+  await expect(tab.getByRole('paragraph')).toHaveText('origin null, app open')
+})
+
 test('swap pastes with an agent', async ({ page, request }) => {
   const headers = { Authorization: `Bearer ${homecloud('create-agent', 'Reader').trim()}` }
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])

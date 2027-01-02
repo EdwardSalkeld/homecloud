@@ -664,17 +664,21 @@ dialog::backdrop {
     gap: 36px;
   }
 }
-.pdf-preview {
+.frame-preview {
   display: grid;
   gap: 8px;
   width: 100%;
 }
-.pdf-preview iframe {
+.frame-preview iframe {
   width: 100%;
   height: 65dvh;
   background: var(--bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+/* Pages assume a white background unless they set one. */
+.page-preview iframe {
+  background: #fff;
 }
 .selection {
   display: flex;
@@ -1005,8 +1009,11 @@ dialog::backdrop {
     left: calc(50% + 6px);
     margin: 0;
   }
-  .pdf-preview iframe {
+  .frame-preview iframe {
     height: 45dvh;
+  }
+  .page-preview iframe {
+    height: 65dvh;
   }
   .tabs a.active {
     background: none;

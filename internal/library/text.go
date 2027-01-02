@@ -11,6 +11,10 @@ const (
 	// it, so the server decides on the name and the UI has to match.
 	PastesFolder = "Pastes"
 	maxTextBytes = 1_000_000
+	// Pages often have their pictures embedded, so they can be longer. The UI
+	// knows both limits.
+	maxPageBytes = 20_000_000
+	pageType     = "text/html"
 )
 
 // Text reads a file to show on screen.
@@ -20,6 +24,21 @@ func (l *Library) Text(ctx context.Context, id string) (string, error) {
 		return "", err
 	}
 	return l.text(ctx, file)
+}
+
+// IsPage reports whether a file is a web page, which is shown with Page.
+func (f File) IsPage() bool { return f.ContentType == pageType }
+
+// Page reads a web page to show on screen. It could contain any code, so it has
+// to be sent with a policy that isolates it.
+func (l *Library) Page(ctx context.Context, file File) ([]byte, error) {
+	if !file.IsPage() {
+		return nil, invalid("This file isn't a web page.")
+	}
+	if file.Size > maxPageBytes {
+		return nil, invalid("This page is too big to show.")
+	}
+	return l.store.Read(ctx, file.ID)
 }
 
 // StartAgentPaste begins an upload like any other, but to the pastes folder.

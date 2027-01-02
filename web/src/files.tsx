@@ -456,9 +456,13 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
 }
 
 const MAX_TEXT_BYTES = 1_000_000
+const MAX_PAGE_BYTES = 20_000_000
 
 export function Preview({ file }: { file: StoredFile }) {
   if (file.content_type === 'application/pdf') return <PdfPreview file={file} />
+  if (file.content_type === 'text/html') {
+    return file.size > 0 && file.size <= MAX_PAGE_BYTES ? <PagePreview file={file} /> : null
+  }
   if (file.content_type.startsWith('image/')) return <ImagePreview file={file} />
   const text = file.content_type.startsWith('text/') || file.content_type === 'application/json'
   if (text && file.size > 0 && file.size <= MAX_TEXT_BYTES) return <TextPreview file={file} />
@@ -468,11 +472,24 @@ export function Preview({ file }: { file: StoredFile }) {
 function PdfPreview({ file }: { file: StoredFile }) {
   const address = `/api/files/${file.id}/view`
   return (
-    <div className="pdf-preview">
+    <div className="frame-preview">
       {/* Hides the list of pages, which leaves little room for the page itself. */}
       <iframe src={`${address}#navpanes=0&view=FitH`} title={`Contents of ${file.name}`} />
       <a href={address} target="_blank" rel="noreferrer">
         Open the PDF in a new tab
+      </a>
+    </div>
+  )
+}
+
+/** A web page. The server isolates it from the app, here and in its own tab. */
+function PagePreview({ file }: { file: StoredFile }) {
+  const address = `/api/files/${file.id}/view`
+  return (
+    <div className="frame-preview page-preview">
+      <iframe src={address} title={`Contents of ${file.name}`} />
+      <a href={address} target="_blank" rel="noreferrer">
+        Open the page in a new tab
       </a>
     </div>
   )

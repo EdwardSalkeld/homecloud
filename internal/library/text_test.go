@@ -3,6 +3,7 @@ package library_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/EdwardSalkeld/homecloud/internal/library"
@@ -81,4 +82,20 @@ func TestAgentsReadOnlyPastes(t *testing.T) {
 	_, err = f.Update(t.Context(), paste.ID, library.Change{Folder: &folder})
 	f.must(err)
 	refused("a paste that was moved", paste.ID)
+}
+
+func TestOnlyWebPagesAreShownAsPages(t *testing.T) {
+	f := setup(t)
+	page, err := f.AddToInbox(t.Context(), "a.html", "text/html; charset=utf-8", 8, strings.NewReader("<p>Hi</p"))
+	f.must(err)
+	contents, err := f.Page(t.Context(), page)
+	f.must(err)
+	if string(contents) != "<p>Hi</p" {
+		t.Errorf("page is %q", contents)
+	}
+	page.Size = 20_000_001
+	_, err = f.Page(t.Context(), page)
+	f.expectInvalid(err)
+	_, err = f.Page(t.Context(), f.upload("", "a.txt", "x", ""))
+	f.expectInvalid(err)
 }
