@@ -176,14 +176,18 @@ test('stops serving the download and preview at the advertised expiry', async ()
 })
 
 test('previews an image with the image itself', async () => {
-  await put(`temp/${TOKEN}`, soon(), 'attachment; filename=a.png', 'image/png')
+  const pngSignature = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)
+  await env.SHARED.put(`temp/${TOKEN}`, pngSignature, {
+    httpMetadata: { contentType: 'image/png', contentDisposition: 'attachment; filename=a.png' },
+    customMetadata: { 'expires-at': soon() },
+  })
   const html = await (await ask(`/${TOKEN}`)).text()
   expect(html).toContain(
     `<meta property="og:image" content="https://share.example.test/${TOKEN}/file">`,
   )
   const picture = await ask(`/${TOKEN}/file`)
   expect(picture.headers.get('Content-Type')).toBe('image/png')
-  expect(await picture.text()).toBe('hello world')
+  expect(new Uint8Array(await picture.arrayBuffer())).toEqual(pngSignature)
 })
 
 test('uses the card for an image too large for chat apps', async () => {
