@@ -21,7 +21,7 @@
             pname = "homecloud-web";
             inherit version;
             src = ./web;
-            npmDepsHash = "sha256-im6KmBBXAPBuPwG68SMLKj5iqm/fun14u5mmD5PeYmQ=";
+            npmDepsHash = "sha256-2PbrqGfzaHMxSx2hAn+gCMULzOHr1Y2idcINn5484g8=";
             installPhase = ''
               runHook preInstall
               cp -r dist "$out"
