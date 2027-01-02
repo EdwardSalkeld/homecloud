@@ -106,7 +106,7 @@ func (l *Library) RecentFolders(ctx context.Context) ([]string, error) {
 }
 
 // ViewURL opens a PDF in the browser instead of downloading it. Other types are
-// refused, as some could run as a page.
+// refused, as some could run as a page. Web pages are shown with Page.
 func (l *Library) ViewURL(ctx context.Context, id string) (string, error) {
 	file, err := l.File(ctx, id)
 	if err != nil {

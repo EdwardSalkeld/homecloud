@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronRight,
   Download,
+  ExternalLink,
   Folder as FolderIcon,
   FolderPlus,
   FolderUp,
@@ -456,9 +457,15 @@ function FileDialog({ file, onClose }: { file: StoredFile; onClose: () => void }
 }
 
 const MAX_TEXT_BYTES = 1_000_000
+const MAX_PAGE_BYTES = 20_000_000
+
+/** Whether a file is a web page that can be opened in its own tab. */
+const opens = (file: StoredFile) =>
+  file.content_type === 'text/html' && file.size > 0 && file.size <= MAX_PAGE_BYTES
 
 export function Preview({ file }: { file: StoredFile }) {
   if (file.content_type === 'application/pdf') return <PdfPreview file={file} />
+  if (file.content_type === 'text/html') return opens(file) ? <OpenPage file={file} /> : null
   if (file.content_type.startsWith('image/')) return <ImagePreview file={file} />
   const text = file.content_type.startsWith('text/') || file.content_type === 'application/json'
   if (text && file.size > 0 && file.size <= MAX_TEXT_BYTES) return <TextPreview file={file} />
@@ -475,6 +482,20 @@ function PdfPreview({ file }: { file: StoredFile }) {
         Open the PDF in a new tab
       </a>
     </div>
+  )
+}
+
+/** The server isolates the page from the app. */
+function OpenPage({ file }: { file: StoredFile }) {
+  return (
+    <a
+      className="button primary open-page"
+      href={`/api/files/${file.id}/view`}
+      target="_blank"
+      rel="noreferrer"
+    >
+      <ExternalLink /> Open in a new tab
+    </a>
   )
 }
 
@@ -550,7 +571,10 @@ function FileDetails(props: { file: StoredFile; onSaved?: () => void; onTrashed:
         </p>
         <span className="buttons">
           <CopyButton text={fileLink(file)} label="Copy private link" />
-          <a className="button primary" href={`/api/files/${file.id}/download`}>
+          <a
+            className={opens(file) ? 'button' : 'button primary'}
+            href={`/api/files/${file.id}/download`}
+          >
             <Download /> Download
           </a>
         </span>

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"log/slog"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	"github.com/EdwardSalkeld/homecloud/internal/library"
 )
@@ -93,13 +95,48 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, url, http.StatusFound)
 }
 
+// pagePolicy lets a stored web page run, but as a site of its own: without
+// allow-same-origin, it cannot use the login or read anything from the app.
+// It can load scripts, styles and pictures from elsewhere, as many pages do.
+const pagePolicy = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads; " +
+	"default-src https: data: blob: 'unsafe-inline' 'unsafe-eval'; " +
+	"base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
 func (s *Server) view(w http.ResponseWriter, r *http.Request) {
-	url, err := s.library.ViewURL(r.Context(), r.PathValue("id"))
+	file, err := s.library.File(r.Context(), r.PathValue("id"))
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	if file.IsPage() {
+		s.page(w, r, file)
+		return
+	}
+	url, err := s.library.ViewURL(r.Context(), file.ID)
 	if err != nil {
 		s.error(w, r, err)
 		return
 	}
 	http.Redirect(w, r, url, http.StatusFound)
+}
+
+// page sends a web page through the app, because R2 cannot add the policy.
+func (s *Server) page(w http.ResponseWriter, r *http.Request, file library.File) {
+	contents, err := s.library.Page(r.Context(), file)
+	if err != nil {
+		s.error(w, r, err)
+		return
+	}
+	contentType := "text/html"
+	// Other encodings are left for the page to declare.
+	if utf8.Valid(contents) {
+		contentType += "; charset=utf-8"
+	}
+	w.Header().Set("Content-Security-Policy", pagePolicy)
+	w.Header().Set("Content-Type", contentType)
+	if _, err := w.Write(contents); err != nil {
+		slog.Debug("could not send page", "error", err)
+	}
 }
 
 func (s *Server) updateFile(w http.ResponseWriter, r *http.Request) {

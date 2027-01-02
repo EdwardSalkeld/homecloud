@@ -247,6 +247,24 @@ test('open a file from the link an agent gives', async ({ page, request }) => {
   await expect(page.getByText('This file is in the trash.')).toBeVisible()
 })
 
+test('open a web page without letting it into the app', async ({ page }) => {
+  const contents = `<h1>Café report</h1><p></p>
+    <script>document.querySelector('p').textContent = 'origin ' + origin</script>`
+  await enrol(page)
+  await upload(page, { ...file('report.html', contents), mimeType: 'text/html' })
+  await expect(row(page, 'report.html')).toBeVisible()
+  const { files } = await (await page.request.get('/api/files')).json()
+  const { id } = files.find(({ name }: { name: string }) => name === 'report.html')
+
+  await page.goto(`/files/${id}`)
+  const opening = page.waitForEvent('popup')
+  await page.getByRole('link', { name: 'Open in a new tab' }).click()
+  const tab = await opening
+  await expect(tab.getByRole('heading', { name: 'Café report' })).toBeVisible()
+  // Its scripts run, but not as part of the app.
+  await expect(tab.getByRole('paragraph')).toHaveText('origin null')
+})
+
 test('swap pastes with an agent', async ({ page, request }) => {
   const headers = { Authorization: `Bearer ${homecloud('create-agent', 'Reader').trim()}` }
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])

@@ -676,6 +676,9 @@ dialog::backdrop {
   border: 1px solid var(--border);
   border-radius: var(--radius);
 }
+.open-page {
+  justify-self: start;
+}
 .selection {
   display: flex;
   align-items: center;
